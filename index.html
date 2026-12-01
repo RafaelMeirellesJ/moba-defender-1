@@ -3098,7 +3098,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v41'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v42'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
@@ -3118,7 +3118,27 @@ async function salaOpen(code) { // sem código: cria a sala; com código: entra 
   const base = 'mobadefender/sala/' + code + '/', falo = base + (host ? 'h' : 'g'), ouco = base + (host ? 'g' : 'h'), me = (host ? 'h' : 'g') + Math.random().toString(36).slice(2, 8), ev = {};
   let foe = null, cli = null;
   const pub = m => { try { cli.publish(falo, JSON.stringify({ ...m, de: me, para: foe })); } catch {} };
-  const link = sala2.peer = { send: d => pub({ d }), on: (k, f) => { ev[k] = f; }, destroy() { pub({ bye: 1 }); try { cli.end(); } catch {} } };
+  // ligação direta entre os dois computadores: o servidor de recados fica longe (0,2 s só de ida e volta até ele), então ele só apresenta um ao outro.
+  // Sem ligação direta (rede que não deixa), tudo segue pelo servidor, mais lento.
+  let pc = null, dc = null;
+  const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+  const pronto = c => new Promise(r => { if (c.iceGatheringState === 'complete') return r(); const t = setTimeout(r, 3000); c.addEventListener('icegatheringstatechange', () => { if (c.iceGatheringState === 'complete') { clearTimeout(t); r(); } }); });
+  const usaDc = ch => {
+    ch.onopen = () => { if (sala2.peer === link) { dc = ch; salaLog('ligação direta aberta'); } };
+    ch.onclose = () => { if (dc === ch) { dc = null; if (sala2.peer === link) salaLog('ligação direta caiu, seguindo pelo servidor'); } };
+    ch.onmessage = e => { let d; try { d = JSON.parse(e.data); } catch { return; } if (sala2.peer === link) ev.data?.(d); };
+  };
+  const abrirDireto = async () => { try {
+      pc = new RTCPeerConnection(ICE); usaDc(pc.createDataChannel('jogo'));
+      await pc.setLocalDescription(await pc.createOffer()); await pronto(pc); pub({ sig: { offer: pc.localDescription.sdp } });
+      setTimeout(() => { if (!dc && sala2.peer === link) salaLog('sem ligação direta, seguindo pelo servidor'); }, 8000);
+    } catch { salaLog('ligação direta indisponível neste navegador'); } };
+  const direto = async sig => { try { // a outra ponta da ligação direta: o texto que chega é dado do outro jogador, só repassado ao navegador
+      if (!host && typeof sig.offer === 'string' && !pc) { pc = new RTCPeerConnection(ICE); pc.ondatachannel = e => usaDc(e.channel); await pc.setRemoteDescription({ type: 'offer', sdp: sig.offer }); await pc.setLocalDescription(await pc.createAnswer()); await pronto(pc); pub({ sig: { answer: pc.localDescription.sdp } }); }
+      else if (host && typeof sig.answer === 'string' && pc && !pc.currentRemoteDescription) await pc.setRemoteDescription({ type: 'answer', sdp: sig.answer });
+    } catch { salaLog('ligação direta recusada, seguindo pelo servidor'); } };
+  const link = sala2.peer = { send: d => { if (dc?.readyState === 'open') { try { dc.send(JSON.stringify(d)); return; } catch {} } pub({ d }); }, on: (k, f) => { ev[k] = f; },
+    destroy() { pub({ bye: 1 }); try { pc?.close(); } catch {} try { cli.end(); } catch {} } };
   const fail = t => { if (sala2.peer !== link || sala2.conn) return; salaClose(); salaSay(t); };
   try { cli = mqtt.connect(MQTT_URL, { connectTimeout: 8000, reconnectPeriod: 2000, will: { topic: falo, payload: JSON.stringify({ bye: 1, de: me }) } }); } catch { return fail(SALA_ERR.rede); }
   cli.on('error', e => { salaLog('erro do servidor: ' + String(e?.message || e).slice(0, 60)); fail(SALA_ERR.rede); });
@@ -3129,11 +3149,12 @@ async function salaOpen(code) { // sem código: cria a sala; com código: entra 
     if (!m || typeof m.de !== 'string' || sala2.peer !== link) return;
     if (!foe) { // ainda sem par: quem criou fica com o primeiro que chamar; quem entrou espera a resposta endereçada a ele
       if (host ? !m.oi : !(m.ola && m.para === me)) return;
-      foe = m.de; if (host) pub({ ola: 1 }); sala2.conn = link; salaLog(host ? 'o amigo chegou, ligados' : 'quem criou respondeu, ligados'); return salaRoom(link, me, foe, host);
+      foe = m.de; if (host) pub({ ola: 1 }); sala2.conn = link; salaLog(host ? 'o amigo chegou, ligados' : 'quem criou respondeu, ligados'); if (host) abrirDireto(); return salaRoom(link, me, foe, host);
     }
     if (m.de !== foe) return;
     if (m.bye) { salaLog('o outro lado saiu'); return ev.close?.(); }
     if (host && m.oi) return pub({ ola: 1 }); // quem entrou chamou de novo: a resposta se perdeu
+    if (m.para === me && m.sig && typeof m.sig === 'object') return direto(m.sig);
     if (m.para === me && 'd' in m) ev.data?.(m.d);
   });
   setTimeout(() => { if (sala2.peer === link && !sala2.conn && sala2.st === 'Conectando…') { salaLog(cli.connected ? 'ninguém respondeu nesse código em 15 s' : 'sem conexão com o servidor em 15 s'); fail(cli.connected ? SALA_ERR.semsala : SALA_ERR.rede); } }, 15000);
@@ -3174,7 +3195,7 @@ $('#b-pvp').onclick = () => { if (pvp.active) return; pvpRender(); $('#d-pvp').s
 /* ---------- duelo no mesmo mapa (sala por código): os dois computadores rodam a MESMA partida, passo a passo, e trocam só os comandos.
    Quem criou a sala é o azul e joga a arena inteira; quem entrou comanda o campeão vermelho. A simulação é exata e sem sorteio,
    então comandos iguais no mesmo passo dão a mesma partida nos dois lados. ---------- */
-const TICK = 1 / 30, TPT = 3, DUEL_BLUE = ['place', 'upgrade', 'sell', 'buyItem', 'sellItem', 'pickTalent', 'callWave'], SIM0 = {}; // 3 passos por turno = 100 ms
+const TICK = 1 / 30, TPT = 2, DUEL_BLUE = ['place', 'upgrade', 'sell', 'buyItem', 'sellItem', 'pickTalent', 'callWave'], SIM0 = {}; // 2 passos por turno = 67 ms
 let duel = { on: false, wait: false };
 const duelRed = () => duel.on && !duel.host, duelMe = () => SIM.redOf(g);
 const duelSend = m => { try { sala2.conn?.send({ duel: m }); } catch {} };
@@ -3188,25 +3209,25 @@ function duelStart() { // os dois chegam aqui ao fim da contagem; a partida só 
     if (performance.now() - duel.t0 > 25000) { clearInterval(retry); salaLog('o outro lado não respondeu à largada'); return pvpEnd(null, 'Não deu para ligar os dois lados. Criem outra sala.'); }
     duelSend({ hi: heroId }); if (duel.host) { duelSend({ ping: performance.now() }); duelGo(); }
   }, 2000);
-  if (duel.host) { duelSend({ ping: performance.now() }); setTimeout(duelGo, 1600); duelGo(); } else if (duel.go) duelBegin(duel.go);
+  if (duel.host) { for (const ms of [0, 400, 800, 1200]) setTimeout(() => duelSend({ ping: performance.now() }), ms); setTimeout(duelGo, 1600); } else if (duel.go) duelBegin(duel.go);
 }
 function duelGo() { // só quem criou a sala: mede a demora da ligação, escolhe a folga dos comandos e dá a largada
   const b = duel.foeHero || pvp.foeP.hero;
   if (!duel.host || !duel.wait || duel.on || !SIM.HERO_IDS.includes(b)) return;
-  if (duel.rtt === Infinity && performance.now() - duel.t0 < 1500) return;
-  const go = { d: Math.max(2, Math.min(8, Math.ceil((duel.rtt === Infinity ? 400 : duel.rtt) / 2 / (TICK * TPT * 1000)) + 1)), a: heroId, b };
+  if (performance.now() - duel.t0 < 1500) return; // junta alguns pings antes de escolher a folga
+  const go = { d: Math.max(2, Math.min(12, Math.ceil((duel.rtt === Infinity ? 400 : duel.rtt) / 2 / (TICK * TPT * 1000)) + 1)), a: heroId, b };
   duel.goMsg = go; duelSend({ go }); duelBegin(go);
 }
 function duelBegin(go) {
   if (duel.on || !go || !SIM.HERO_IDS.includes(go.a) || !SIM.HERO_IDS.includes(go.b)) return;
-  duel.on = true; duel.wait = false; duel.delay = Math.max(2, Math.min(8, go.d | 0)); duel.guest = go.b;
+  duel.on = true; duel.wait = false; duel.delay = Math.max(2, Math.min(12, go.d | 0)); duel.guest = go.b;
   for (const k of [...DUEL_BLUE, 'cast', 'orderAt']) { SIM0[k] = SIM0[k] || SIM[k]; SIM[k] = (g2, ...a) => g2 === g && duel.on ? duelCmd(k, a) : SIM0[k](g2, ...a); }
   const mine = heroId; heroId = go.a; newRun(); heroId = mine; SIM.startArena(g, 'normal', go.b); SIM0.callWave(g); // a partida é a do azul e já começa valendo, igual nos dois lados
   speed = 1; $('#pvpbar').hidden = false; $('#packs').hidden = true; $('#b-speed').disabled = $('#b-pause').disabled = true;
   document.body.classList.toggle('red', !duel.host); $('#h-pas').dataset.h = '';
   if (!duel.host) centerOn(SIM.SPAWN.x - 380, SIM.SPAWN.y + 260);
   const foe = nickOf(pvp.foeP) || 'O adversário', red = SIM.HEROES[go.b].name;
-  salaLog(`mesmo mapa: você é o ${duel.host ? 'azul' : 'vermelho'}, folga ${duel.delay * 100} ms`);
+  salaLog(`mesmo mapa: você é o ${duel.host ? 'azul' : 'vermelho'}, folga ${Math.round(duel.delay * TPT * TICK * 1000)} ms${Number.isFinite(duel.rtt) ? ', ida e volta ' + Math.round(duel.rtt) + ' ms' : ''}`);
   fx.push({ k: 'banner', txt: duel.host ? 'Você é o azul' : 'Você é o vermelho', sub: duel.host ? `${foe} comanda ${red}. Defenda seu Núcleo e derrube o Núcleo vermelho.` : `Você comanda ${red}: clique anda e ataca, Q W R são seus golpes. Derrube o Núcleo azul.`, life: 5, max: 5 });
   refresh(true); pvpPresence();
 }
@@ -3248,13 +3269,13 @@ function duelStep(dt) { // anda a partida em passos fixos; cada turno só roda q
       for (const c of duel.host ? mine : theirs) duelExec(c, true);
       for (const c of duel.host ? theirs : mine) duelExec(c, false);
       delete duel.mine[T - 60]; delete duel.theirs[T];
-      if (T % 20 === 0) duelHash(T);
+      if (T % 30 === 0) duelHash(T);
     }
     SIM.step(g, TICK); duel.tick++; duel.acc -= TICK; duel.stall = 0;
   }
 }
 function duelPacket(s) { // cada pacote repete os comandos dos últimos 4 s: se um se perder no caminho, o seguinte cobre
-  const c = {}; for (let t = Math.max(0, s - 40); t <= s; t++) if (duel.mine[t]) c[t] = duel.mine[t];
+  const c = {}; for (let t = Math.max(0, s - 60); t <= s; t++) if (duel.mine[t]) c[t] = duel.mine[t];
   const m = { t: s, c }; if (duel.hashOut) { m.h = duel.hashOut; duel.hashOut = null; } duelSend(m);
 }
 function duelRecv(m) { // recado do outro lado: dado a conferir, nunca ordem
@@ -3264,7 +3285,7 @@ function duelRecv(m) { // recado do outro lado: dado a conferir, nunca ordem
   if (typeof m.pong === 'number') { duel.rtt = Math.min(duel.rtt, performance.now() - m.pong); duelGo(); }
   if (m.go && !duel.host) { duel.go = m.go; if (duel.wait) duelBegin(m.go); }
   if (Number.isInteger(m.t) && m.c && typeof m.c === 'object') {
-    if (m.t > duel.got + 40) return duelBad('a ligação perdeu comandos demais');
+    if (m.t > duel.got + 80) return duelBad('a ligação perdeu comandos demais');
     for (const [t, cs] of Object.entries(m.c)) { const T = +t; if (Number.isInteger(T) && T > duel.got && T <= m.t && Array.isArray(cs) && cs.length <= 12) duel.theirs[T] = cs; }
     duel.got = Math.max(duel.got, m.t);
     if (Array.isArray(m.h) && Number.isInteger(m.h[0])) { duel.foeHash[m.h[0]] = m.h[1]; duelCompare(m.h[0]); }
