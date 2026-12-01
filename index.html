@@ -197,6 +197,8 @@ kbd { font: inherit; font-size: 10.5px; padding: 0 5px; border: 1px solid var(--
 .talent { display: flex; flex-direction: column; gap: 6px; padding: 14px; text-align: left; }
 .talent b { font-family: var(--display); font-size: 16px; color: var(--gold-2); }
 .talent span { font-size: 13px; line-height: 1.4; }
+.talent .god { font-style: normal; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; }
+.talent .favor { font-style: normal; font-size: 12.5px; color: #ffe9a0; border-top: 1px solid rgba(255,233,160,.25); padding-top: 6px; }
 .modal .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) { button, .corebar i { transition: none; } #b-talent { animation: none; } }
 
@@ -446,7 +448,7 @@ const SIM = (() => {
   const B0 = [[2090, 240], [2120, 480]], B1 = [[1350, 1270], [1000, 1285], [650, 1275], [380, 1262], [255, 1228]];
   const RAW = [
     [...T0, [1050, 112], [700, 126], [400, 120], [215, 215], [140, 460], [150, 760], ...T1], // superior, pela borda
-    [...T0, [1180, 250], [950, 330], [700, 300], [470, 330], [300, 470], [150, 760], ...T1], // superior, pelas ruínas
+    [...T0, [1180, 250], [950, 330], [700, 300], [470, 330], [260, 410], [140, 460], [150, 760], ...T1], // superior, pelas ruínas (junta com a da borda antes do rio)
     [...M0, [1380, 520], [1180, 600], [1000, 700], [820, 800], ...M1],                       // meio, ponte norte
     [...M0, [1480, 640], [1300, 770], [1100, 850], [880, 880], ...M1],                       // meio, ponte sul
     [...B0, [2110, 780], [2120, 1050], [2020, 1250], [1700, 1285], ...B1],                   // inferior, pela borda
@@ -495,7 +497,7 @@ const SIM = (() => {
     for (const s of [1, -1]) {
       const sx = x - Math.sin(a) * s * 74, sy = y + Math.cos(a) * s * 74;
       if (sx < 40 || sy < 40 || sx > W - 40 || sy > H - 40) continue;
-      if (laneDist(sx, sy) < 62 || distTo(sx, sy, RIVER) < 66) continue;
+      if (laneDist(sx, sy) < 62 || distTo(sx, sy, RIVER) < 108) continue;
       if (Math.hypot(sx - BASE.x, sy - BASE.y) < 125 || Math.hypot(sx - SPAWN.x, sy - SPAWN.y) < 140) continue;
       if (CAMPS.some(c => Math.hypot(c.x - sx, c.y - sy) < 110)) continue;
       if (SOCKETS.some(o => Math.hypot(o.x - sx, o.y - sy) < 84)) continue;
@@ -677,6 +679,8 @@ const SIM = (() => {
   // m = modificadores: dmg/hp/range somam; dmgP/hpP/rate/ab/cd/speed/qP/qr/rcd são frações (qP e qr valem para a Q, rcd para a R); armor reduz dano recebido;
   // regen = vida/s; ls = cura sobre o dano causado; aura = +dano das torres perto do campeão; auraRate = +cadência delas; income = ouro/s; goldP = +ouro por abate;
   // crit = fração dos ataques que são críticos (×1,8); onhit = dano mágico extra por ataque; cleave = ataque atinge em volta; bossDmg = +dano em chefes e campeões; revive = renasce na hora
+  // execute = +dano em quem está abaixo de 30% da vida; slowHit = ataque deixa lento; fury = +dano por ataque seguido no mesmo alvo (até 5); lowFury/lowLs = +dano/cura abaixo de 40% da vida
+  // healKill = cura (fração da vida) por abate; killHaste = +vel. de ataque e movimento por 3 s após abate; abReset = segundos tirados das recargas por abate; castGuard = −dano recebido por 3 s após habilidade
   // Itens em 4 níveis, como nos MOBAs: iniciais (começo de jogo), componentes, intermediários e lendários. Os de cima são montados com os de baixo:
   // comprar um item usa as peças que o campeão já tem e cobra só o que falta (peças que faltam + o valor da receita).
   const ITEMS = {
@@ -697,38 +701,43 @@ const SIM = (() => {
     arcoc:      { name: 'Arco Composto', tier: 2, from: ['arco', 'espada'], recipe: 250, desc: '+25% de velocidade de ataque e +12 de dano', m: { rate: 0.25, dmg: 12 } },
     cajado:     { name: 'Cajado Rúnico', tier: 2, from: ['varinha', 'amuleto'], recipe: 300, desc: '+30% de efeito das habilidades e recarga 10% mais rápida', m: { ab: 0.3, cd: 0.1 } },
     couraca:    { name: 'Couraça de Ferro', tier: 2, from: ['couro', 'gema'], recipe: 250, desc: '+250 de vida e −12% de dano recebido', m: { hp: 250, armor: 0.12 } },
-    aladas:     { name: 'Botas Aladas', tier: 2, from: ['botas', 'arco'], recipe: 200, desc: '+35% de movimento e +12% de velocidade de ataque', m: { speed: 0.35, rate: 0.12 } },
+    aladas:     { name: 'Sandálias Aladas', tier: 2, from: ['botas', 'arco'], recipe: 200, desc: '+35% de movimento e +12% de velocidade de ataque', m: { speed: 0.35, rate: 0.12 } },
     grevas:     { name: 'Grevas de Ferro', tier: 2, from: ['botas', 'couro'], recipe: 200, desc: '+25% de movimento e −12% de dano recebido', m: { speed: 0.25, armor: 0.12 } },
     estandarte: { name: 'Estandarte de Guerra', tier: 2, from: ['moeda', 'gema'], recipe: 250, desc: '+100 de vida; torres a até 260 do campeão causam +12% de dano', m: { hp: 100, aura: 0.12 } },
     luneta:     { name: 'Luneta do Caçador', tier: 2, from: ['lente', 'espada'], recipe: 250, desc: '+50 de alcance e +10% de dano', m: { range: 50, dmgP: 0.1 } },
     coracao:    { name: 'Coração Verdejante', tier: 2, from: ['gema', 'gema'], recipe: 200, desc: '+320 de vida e regenera 10/s', m: { hp: 320, regen: 10 } },
-    eclipse:    { name: 'Lâmina do Eclipse', tier: 3, from: ['machado', 'espada'], recipe: 700, desc: '+40 de dano e +200 de vida', unique: 'Corte em arco: cada ataque atinge quem está em volta com 45% do dano.', m: { dmg: 40, hp: 200, cleave: 0.45 } },
-    vampira:    { name: 'Sanguinária', tier: 3, from: ['machado', 'arco'], recipe: 650, desc: '+30 de dano e +15% de velocidade de ataque', unique: 'Sede: cura 25% de todo o dano causado.', m: { dmg: 30, rate: 0.15, ls: 0.25 } },
-    tempestade: { name: 'Arco Tempestuoso', tier: 3, from: ['arcoc', 'arco'], recipe: 700, desc: '+45% de velocidade de ataque e +15 de dano', unique: 'Faísca: cada ataque causa +20 de dano mágico.', m: { rate: 0.45, dmg: 15, onhit: 20 } },
-    gume:       { name: 'Gume Fatal', tier: 3, from: ['arcoc', 'luneta'], recipe: 650, desc: '+25 de dano e +40 de alcance', unique: 'Golpe certeiro: 1 em cada 4 ataques é crítico (×1,8).', m: { dmg: 25, range: 40, crit: 0.25 } },
-    gigantes:   { name: 'Caçador de Gigantes', tier: 3, from: ['luneta', 'machado'], recipe: 650, desc: '+25 de dano e +30 de alcance', unique: 'Mata-gigantes: +50% de dano em chefes e campeões.', m: { dmg: 25, range: 30, bossDmg: 0.5 } },
-    cetro:      { name: 'Cetro do Arquimago', tier: 3, from: ['cajado', 'varinha'], recipe: 800, desc: '+60% de efeito das habilidades e recarga 10% mais rápida', unique: 'Poder bruto: o maior aumento de habilidades do jogo.', m: { ab: 0.6, cd: 0.1 } },
-    grimorio:   { name: 'Grimório Eterno', tier: 3, from: ['cajado', 'amuleto'], recipe: 700, desc: '+30% de efeito das habilidades e recarga 25% mais rápida', unique: 'Eternidade: o R recarrega mais 25% mais rápido.', m: { ab: 0.3, cd: 0.25, rcd: 0.25 } },
-    titan:      { name: 'Égide do Titã', tier: 3, from: ['couraca', 'coracao'], recipe: 700, desc: '+600 de vida, −15% de dano recebido e regenera 15/s', unique: 'Muralha viva: o item com mais vida do jogo.', m: { hp: 600, armor: 0.15, regen: 15 } },
+    eclipse:    { name: 'Harpe de Cronos', tier: 3, from: ['machado', 'espada'], recipe: 700, desc: '+40 de dano e +200 de vida', unique: 'Colheita do titã: cada ataque atinge quem está em volta com 45% do dano.', m: { dmg: 40, hp: 200, cleave: 0.45 } },
+    vampira:    { name: 'Lâmina de Ares', tier: 3, from: ['machado', 'arco'], recipe: 650, desc: '+30 de dano e +15% de velocidade de ataque', unique: 'Sede de guerra: cura 25% de todo o dano causado.', m: { dmg: 30, rate: 0.15, ls: 0.25 } },
+    tempestade: { name: 'Arco de Ártemis', tier: 3, from: ['arcoc', 'arco'], recipe: 700, desc: '+45% de velocidade de ataque e +15 de dano', unique: 'Luz da lua: cada ataque causa +20 de dano mágico.', m: { rate: 0.45, dmg: 15, onhit: 20 } },
+    gume:       { name: 'Flechas de Apolo', tier: 3, from: ['arcoc', 'luneta'], recipe: 650, desc: '+25 de dano e +40 de alcance', unique: 'Raio de sol: 1 em cada 4 ataques é crítico (×1,8).', m: { dmg: 25, range: 40, crit: 0.25 } },
+    gigantes:   { name: 'Clava de Héracles', tier: 3, from: ['luneta', 'machado'], recipe: 650, desc: '+25 de dano e +30 de alcance', unique: 'Doze trabalhos: +50% de dano em chefes e campeões.', m: { dmg: 25, range: 30, bossDmg: 0.5 } },
+    cetro:      { name: 'Raio de Zeus', tier: 3, from: ['cajado', 'varinha'], recipe: 800, desc: '+60% de efeito das habilidades e recarga 10% mais rápida', unique: 'Senhor do Olimpo: o maior aumento de habilidades do jogo.', m: { ab: 0.6, cd: 0.1 } },
+    grimorio:   { name: 'Tear das Moiras', tier: 3, from: ['cajado', 'amuleto'], recipe: 700, desc: '+30% de efeito das habilidades e recarga 25% mais rápida', unique: 'Fio do destino: o R recarrega mais 25% mais rápido.', m: { ab: 0.3, cd: 0.25, rcd: 0.25 } },
+    titan:      { name: 'Pele do Leão de Nemeia', tier: 3, from: ['couraca', 'coracao'], recipe: 700, desc: '+600 de vida, −15% de dano recebido e regenera 15/s', unique: 'Couro invencível: o item com mais vida do jogo.', m: { hp: 600, armor: 0.15, regen: 15 } },
     fenix:      { name: 'Pena da Fênix', tier: 3, from: ['couraca', 'amuleto'], recipe: 800, desc: '+300 de vida e −10% de dano recebido', unique: 'Renascer: ao cair, volta na hora com 40% da vida (1 vez a cada 120s).', m: { hp: 300, armor: 0.1, revive: 1 } },
-    coroa:      { name: 'Coroa do General', tier: 3, from: ['estandarte', 'couraca'], recipe: 700, desc: '+200 de vida', unique: 'Comando: torres a até 260 do campeão causam +30% de dano e atiram 20% mais rápido.', m: { hp: 200, aura: 0.3, auraRate: 0.2 } },
-    calice:     { name: 'Cálice Dourado', tier: 3, from: ['moeda', 'moeda'], recipe: 600, desc: '+2 de ouro por segundo nas rodadas', unique: 'Tesouro: +15% de ouro em todos os abates.', m: { income: 2, goldP: 0.15 } },
+    coroa:      { name: 'Coroa de Agamenon', tier: 3, from: ['estandarte', 'couraca'], recipe: 700, desc: '+200 de vida', unique: 'Rei dos reis: torres a até 260 do campeão causam +30% de dano e atiram 20% mais rápido.', m: { hp: 200, aura: 0.3, auraRate: 0.2 } },
+    calice:     { name: 'Velo de Ouro', tier: 3, from: ['moeda', 'moeda'], recipe: 600, desc: '+2 de ouro por segundo nas rodadas', unique: 'Tesouro dos argonautas: +15% de ouro em todos os abates.', m: { income: 2, goldP: 0.15 } },
+    tridente:   { name: 'Tridente de Poseidon', tier: 3, from: ['arcoc', 'couraca'], recipe: 650, desc: '+20 de dano, +15% de velocidade de ataque e +200 de vida', unique: 'Maré: cada ataque deixa o alvo 30% mais lento por 1,5 s.', m: { dmg: 20, rate: 0.15, hp: 200, slowHit: 0.3 } },
+    harpe:      { name: 'Foice de Perseu', tier: 3, from: ['luneta', 'arcoc'], recipe: 700, desc: '+30 de dano e +30 de alcance', unique: 'Olhar da Górgona: +40% de dano em quem está abaixo de 30% da vida.', m: { dmg: 30, range: 30, execute: 0.4 } },
+    talares:    { name: 'Talares de Hermes', tier: 3, from: ['aladas', 'amuleto'], recipe: 600, desc: '+40% de movimento e recarga 10% mais rápida', unique: 'Fuga divina: cada abate dá +30% de velocidade de ataque e de movimento por 3 s.', m: { speed: 0.4, cd: 0.1, killHaste: 0.3 } },
+    elmo:       { name: 'Elmo de Hades', tier: 3, from: ['cajado', 'couraca'], recipe: 750, desc: '+30% de efeito das habilidades e +250 de vida', unique: 'Colheita das almas: cada abate tira 1,5 s da recarga das habilidades.', m: { ab: 0.3, hp: 250, abReset: 1.5 } },
   };
   const ITEM_SLOTS = 6, TIERS = ['Iniciais', 'Componentes', 'Intermediários', 'Lendários'];
   for (const I of Object.values(ITEMS)) if (I.from) I.cost = I.recipe + I.from.reduce((a, c) => a + ITEMS[c].cost, 0); // preço total da árvore
   for (const [id, I] of Object.entries(ITEMS)) I.into = Object.keys(ITEMS).filter(k => ITEMS[k].from?.includes(id)); // em que itens esta peça vira
   // caminho de compra sugerido por função (os alvos; cada um é montado peça por peça)
   const BUILDS = {
-    Tanque: ['broquel', 'grevas', 'couraca', 'titan', 'fenix', 'coroa', 'coracao'],
-    Mago: ['tomo', 'aladas', 'cajado', 'cetro', 'grimorio', 'fenix', 'couraca'],
-    Atirador: ['adaga', 'aladas', 'arcoc', 'tempestade', 'gume', 'gigantes', 'vampira'],
+    Tanque: ['broquel', 'grevas', 'couraca', 'titan', 'tridente', 'fenix', 'coroa'],
+    Mago: ['tomo', 'aladas', 'cajado', 'cetro', 'elmo', 'grimorio', 'fenix'],
+    Atirador: ['adaga', 'aladas', 'arcoc', 'tempestade', 'gume', 'harpe', 'vampira'],
     Suporte: ['broquel', 'grevas', 'estandarte', 'calice', 'coroa', 'titan', 'fenix'],
-    Assassino: ['adaga', 'aladas', 'machado', 'eclipse', 'vampira', 'gigantes', 'fenix'],
+    Assassino: ['adaga', 'aladas', 'machado', 'eclipse', 'talares', 'harpe', 'fenix'],
   };
   const roleKey = h => ({ Maga: 'Mago', Atiradora: 'Atirador', Assassina: 'Assassino' })[HEROES[h.id].role] || HEROES[h.id].role;
   function buyPlan(g, id) { // quanto custa de verdade e quais peças do inventário a compra consome
     const I = ITEMS[id], h = g.hero; if (!I) return null;
     if (I.use) return { cost: I.cost, use: [], slots: h.items.length, ok: g.gold >= I.cost && !h.dead };
+    if (I.tier === 3 && h.items.includes(id)) return { cost: I.cost, use: [], slots: h.items.length, ok: false, dup: true }; // efeito único: um de cada lendário
     const left = h.items.map((x, i) => ({ x, i, free: true })), use = [];
     const need = k => { // usa a peça k se ela estiver no inventário; senão, monta com as dela
       const o = left.find(o => o.free && o.x === k); if (o) { o.free = false; use.push(o.i); return 0; }
@@ -772,33 +781,42 @@ const SIM = (() => {
     const id = step(target); return { id, target, cost: buyPlan(g, id).cost, ok: buyPlan(g, id).ok, path: build };
   }
   // a cada 3 níveis o campeão escolhe 1 de 3 talentos (nome/descrição podem depender do campeão)
-  const TALENTS = [
-    [{ id: 'forca', name: 'Força', desc: () => '+15% de dano', m: { dmgP: 0.15 } },
-     { id: 'vigor', name: 'Vigor', desc: () => '+20% de vida', m: { hpP: 0.2 } },
-     { id: 'agil', name: 'Agilidade', desc: () => '+20% de velocidade de ataque', m: { rate: 0.2 } }],
-    [{ id: 'foco', name: 'Foco', desc: () => 'Habilidades recarregam 20% mais rápido', m: { cd: 0.2 } },
-     { id: 'arcano', name: 'Poder Arcano', desc: () => '+30% de dano e efeito das habilidades', m: { ab: 0.3 } },
-     { id: 'passos', name: 'Passos Leves', desc: () => '+25% de velocidade de movimento e +30 de alcance', m: { speed: 0.25, range: 30 } }],
-    [{ id: 'qmais', name: D => D.q.name + ' Suprema', desc: D => `${D.q.name}: +50% de dano e +30% de área`, m: { qP: 0.5, qr: 0.3 } },
-     { id: 'rmais', name: D => D.r.name + ' Veloz', desc: D => `${D.r.name} recarrega 35% mais rápido`, m: { rcd: 0.35 } },
-     { id: 'comandante', name: 'Comandante', desc: () => 'Torres a até 260 do campeão causam +15% de dano', m: { aura: 0.15 } }],
-    [{ id: 'sangue', name: 'Sede de Sangue', desc: () => 'Cura 15% do dano causado', m: { ls: 0.15 } },
-     { id: 'pedra', name: 'Pele de Pedra', desc: () => '−15% de dano recebido e regenera 8 por segundo', m: { armor: 0.15, regen: 8 } },
-     { id: 'saque', name: 'Saqueador', desc: () => '+25% de ouro em todos os abates', m: { goldP: 0.25 } }],
-    [{ id: 'mestre', name: 'Mestre de Armas', desc: () => '+25% de dano e +15% de velocidade de ataque', m: { dmgP: 0.25, rate: 0.15 } },
-     { id: 'eco', name: 'Eco Arcano', desc: D => `${D.q.name} e ${D.r.name}: +40% de efeito`, m: { ab: 0.4 } },
-     { id: 'baluarte', name: 'Baluarte', desc: () => 'O Núcleo ganha +3 de vida máxima e se cura em 3 agora', m: { core: 3 } }],
-    [{ id: 'lenda', name: 'Lenda', desc: () => '+30% de dano, de vida e de velocidade de ataque', m: { dmgP: 0.3, hpP: 0.3, rate: 0.3 } },
-     { id: 'general', name: 'General', desc: () => 'Torres a até 260 do campeão causam +30% de dano', m: { aura: 0.3 } },
-     { id: 'avatar', name: 'Avatar', desc: () => 'Habilidades recarregam 35% mais rápido e têm +30% de efeito', m: { cd: 0.35, ab: 0.3 } }],
+  const GODS = [ // cada coluna de talentos é de um patrono; fidelidade dá bônus extra
+    { name: 'Ares', txt: 'guerra e fúria', col: '#e0614c', favor: { name: 'Favor de Ares', desc: '1 em cada 6 ataques é crítico', m: { crit: 1 / 6 } }, full: { name: 'Escolhido de Ares', desc: '+20% de dano', m: { dmgP: 0.2 } } },
+    { name: 'Atena', txt: 'estratégia e defesa', col: '#7fb6e6', favor: { name: 'Favor de Atena', desc: '−10% de dano recebido e torres perto +10% de dano', m: { armor: 0.1, aura: 0.1 } }, full: { name: 'Escolhida de Atena', desc: '+20% de vida e torres perto atiram 15% mais rápido', m: { hpP: 0.2, auraRate: 0.15 } } },
+    { name: 'Hermes', txt: 'velocidade e astúcia', col: '#e8c45a', favor: { name: 'Favor de Hermes', desc: '+10% de movimento e recarga 10% mais rápida', m: { speed: 0.1, cd: 0.1 } }, full: { name: 'Escolhido de Hermes', desc: '+1 de ouro por segundo e o R recarrega 20% mais rápido', m: { income: 1, rcd: 0.2 } } },
   ];
+  // a cada 3 níveis o campeão escolhe 1 de 3 talentos, um de cada patrono (nome/descrição podem depender do campeão)
+  const TALENTS = [
+    [{ id: 'furia', name: 'Sangue Quente', desc: () => '+10% de dano. Cada ataque seguido no mesmo alvo causa +5% (até 5 vezes)', m: { dmgP: 0.1, fury: 0.05 } },
+     { id: 'bronze', name: 'Escudo de Bronze', desc: () => '+15% de vida. Depois de usar uma habilidade, recebe 25% menos dano por 3 s', m: { hpP: 0.15, castGuard: 0.25 } },
+     { id: 'ligeiro', name: 'Pés Ligeiros', desc: () => '+15% de movimento e +15% de velocidade de ataque', m: { speed: 0.15, rate: 0.15 } }],
+    [{ id: 'carnica', name: 'Carniceiro', desc: () => '+10% de dano. Cada abate cura 5% da vida', m: { dmgP: 0.1, healKill: 0.05 } },
+     { id: 'estrat', name: 'Estrategista', desc: () => 'Torres a até 260 do campeão causam +15% de dano. Habilidades recarregam 10% mais rápido', m: { aura: 0.15, cd: 0.1 } },
+     { id: 'mensag', name: 'Mensageiro', desc: () => 'Cada abate dá +30% de velocidade de ataque e de movimento por 3 s', m: { killHaste: 0.3 } }],
+    [{ id: 'miseric', name: 'Golpe de Misericórdia', desc: () => '+40% de dano em quem está abaixo de 30% da vida', m: { execute: 0.4 } },
+     { id: 'egide', name: 'Égide', desc: () => '−15% de dano recebido e regenera 8 por segundo', m: { armor: 0.15, regen: 8 } },
+     { id: 'ladrao', name: 'Ladrão dos Deuses', desc: () => '+20% de ouro nos abates, e cada abate tira 1 s da recarga das habilidades', m: { goldP: 0.2, abReset: 1 } }],
+    [{ id: 'ira', name: 'Ira de Ares', desc: () => 'Abaixo de 40% da vida: +30% de dano e cura 15% do dano causado', m: { lowFury: 0.3, lowLs: 0.15 } },
+     { id: 'sabed', name: D => D.q.name + ' da Sabedoria', desc: D => `${D.q.name}: +50% de dano e +30% de área`, m: { qP: 0.5, qr: 0.3 } },
+     { id: 'truque', name: D => D.r.name + ' Veloz', desc: D => `${D.r.name} recarrega 35% mais rápido`, m: { rcd: 0.35 } }],
+    [{ id: 'senhor', name: 'Senhor da Guerra', desc: () => '+20% de dano, +15% de velocidade de ataque e os ataques atingem em volta com 30% do dano', m: { dmgP: 0.2, rate: 0.15, cleave: 0.3 } },
+     { id: 'baluarte', name: 'Baluarte', desc: () => 'O Núcleo ganha +3 de vida máxima e se cura em 3 agora. −10% de dano recebido', m: { core: 3, armor: 0.1 } },
+     { id: 'caduceu', name: 'Caduceu', desc: () => 'Regenera 15 por segundo e cura 10% do dano causado', m: { regen: 15, ls: 0.1 } }],
+    [{ id: 'avatar', name: 'Avatar de Ares', desc: () => '+30% de dano, de vida e de velocidade de ataque', m: { dmgP: 0.3, hpP: 0.3, rate: 0.3 } },
+     { id: 'general', name: 'General de Atena', desc: () => 'Torres a até 260 do campeão causam +30% de dano e atiram 15% mais rápido', m: { aura: 0.3, auraRate: 0.15 } },
+     { id: 'asas', name: 'Asas de Hermes', desc: () => 'Habilidades recarregam 35% mais rápido e têm +30% de efeito', m: { cd: 0.35, ab: 0.3 } }],
+  ];
+  TALENTS.forEach(row => row.forEach((T, i) => { T.god = i; }));
   const TALENT_BY_ID = Object.fromEntries(TALENTS.flat().map(t => [t.id, t]));
   const talentTier = h => Math.min(TALENTS.length, Math.floor(h.lvl / 3));
   const talentPending = h => h.talents.length < talentTier(h);
+  const godCount = h => GODS.map((_, i) => h.talents.filter(id => TALENT_BY_ID[id]?.god === i).length); // quantos talentos de cada patrono
   function heroMods(h) {
     const M = {}, add = m => { for (const k in m) M[k] = (M[k] || 0) + m[k]; };
     for (const id of h.items) add(ITEMS[id].m);
     for (const id of h.talents) add(TALENT_BY_ID[id].m);
+    godCount(h).forEach((n, i) => { if (n >= 3) add(GODS[i].favor.m); if (n >= 6) add(GODS[i].full.m); }); // fidelidade ao patrono
     for (const m of h.perks) add(m);
     return M;
   }
@@ -819,12 +837,14 @@ const SIM = (() => {
     for (const k of SLOTS) S[k] = abStats(h, k, M);
     S.speed = D.speed * 1.4 * (1 + v('speed')); // mapa grande: anda mais rápido
     S.dr = (D.dr || 0) + v('armor'); S.regen = v('regen') + (P.regen || 0); S.ls = v('ls'); S.aura = v('aura'); S.income = v('income'); S.goldP = v('goldP');
+    for (const k of ['execute', 'slowHit', 'fury', 'healKill', 'killHaste', 'abReset', 'castGuard']) S[k] = v(k);
     S.crit = Math.min(1, v('crit')); S.onhit = v('onhit'); S.cleave = v('cleave'); S.bossDmg = v('bossDmg'); S.revive = v('revive') > 0; S.auraRate = v('auraRate');
     const life = h.hp / S.hp;
     if (P.lowDr && life < 0.4) S.dr += P.lowDr;
+    S.lowFury = life < 0.4 ? v('lowFury') : 0; if (life < 0.4) S.ls += v('lowLs'); // Ira de Ares
     if (P.lowRegen && life < 0.5 && (!h.view || h.view.t - h.lastHit > 2)) S.regen += S.hp * P.lowRegen; // no duelo, só 2 s depois do último golpe recebido
     if (P.rage) S.rate /= 1 + P.rage * Math.max(0, 1 - life);
-    for (const b of h.buffs || []) { S.rate /= b.rateMul || 1; S.range += b.range || 0; S.dr += b.dr || 0; S.regen += b.regen || 0; S.ls += b.ls || 0; }
+    for (const b of h.buffs || []) { S.speed *= 1 + (b.speed || 0); S.rate /= b.rateMul || 1; S.range += b.range || 0; S.dr += b.dr || 0; S.regen += b.regen || 0; S.ls += b.ls || 0; }
     S.dr = Math.min(0.7, S.dr);
     return S;
   }
@@ -1074,6 +1094,7 @@ const SIM = (() => {
       dmg *= 1 + towerBuff(g, src, 'dmg');
     }
     if (src === g.hero && g.bossDmg && (E.boss || E.champ)) dmg *= 1 + g.bossDmg;
+    if (src === g.hero) { if (g.execute && e.maxHp && e.hp < e.maxHp * 0.3) dmg *= 1 + g.execute; if (g.lowFury) dmg *= 1 + g.lowFury; } // Golpe de Misericórdia / Foice de Perseu e Ira de Ares
     const m = kind === 'phys' ? 1 - (E.armor || 0) * (1 - (pierce || 0)) : 1 - (E.resist || 0);
     const real = dmg * (e.hero ? Math.max(0.5, m * (1 - (e.dr || 0))) : m), dealt = Math.min(e.hp, real); // nenhum campeão fica imune: pelo menos metade do golpe passa
     e.hp -= real; if (src) src.dealt += dealt; if (e.hero) e.lastHit = g.t;
@@ -1083,9 +1104,16 @@ const SIM = (() => {
       if (e.hero) { e.hp = 0; e.dead = true; e.respawn = Math.min(30, 6 + 1.2 * e.lvl); /* renascer demora mais no fim da partida */ e.tx = e.ty = null; e.focus = null; e.view.events.push({ k: 'herodown', x: e.x, y: e.y }); } // campeão do outro time cai e renasce na base dele
       const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0)) * (g.duel && src ? src === g.coreSrc ? 0.25 : src.sock != null ? 0.5 : 1 : 1)); /* no duelo, o que morre no Núcleo ou na torre paga pouco: empurrar a rota não pode enriquecer quem só defende */ g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty);
       g.events.push({ k: 'kill', x: e.x, y: e.y, gold, type: e.type, ang: e.ang, id: e.id });
+      if (src === g.hero && !src.dead) heroKill(g, src);
       if (E.split) for (let i = 0; i < E.split.n; i++) spawn(g, E.split.type, e.wave, e.lane, Math.max(0, e.d + (i - 1) * 12));
     }
     return dealt;
+  }
+  function heroKill(g, h) { // efeitos de abate dos talentos e itens
+    const S = heroStats(h);
+    if (S.healKill) h.hp = Math.min(S.hp, h.hp + S.hp * S.healKill);
+    if (S.killHaste) { h.buffs = h.buffs.filter(b => b.src !== 'haste'); h.buffs.push({ src: 'haste', T: 3, rateMul: 1 + S.killHaste, speed: S.killHaste }); }
+    if (S.abReset) for (const k of SLOTS) h[k + 'cd'] = Math.max(0, h[k + 'cd'] - S.abReset);
   }
   function hitHero(g, dmg) {
     const h = g.hero; if (h.dead) return;
@@ -1323,7 +1351,9 @@ const SIM = (() => {
       const dmg = best.hero ? A.dmg * 0.5 * (2 - best.hp / best.maxHp) : A.dmg * (E.boss || E.champ ? A.bossMul : 1); // em campeão: metade com vida cheia, cheio quando ele está quase caindo
       abHit(g, h, A, best, dmg, kind);
     }
-    h[k + 'cd'] = A.cd; g.events.push(ev); return true;
+    h[k + 'cd'] = A.cd; g.events.push(ev);
+    if (S.castGuard) { h.buffs = h.buffs.filter(b => b.src !== 'guard'); h.buffs.push({ src: 'guard', T: 3, dr: S.castGuard }); } // Escudo de Bronze
+    return true;
   }
   const castQ = (g, x, y) => cast(g, 'q', x, y), castW = (g, x, y) => cast(g, 'w', x, y), castR = (g, x, y) => cast(g, 'r', x, y);
   function stepAbilities(g, dt) { // áreas que duram, meteoros a caminho, reforços nas torres
@@ -1353,6 +1383,8 @@ const SIM = (() => {
     if (P.crit && h.atk % P.every === 0) dmg *= P.crit;
     if (P.below && e.hp < e.maxHp * P.below) dmg *= P.mul;
     const S = heroStats(h); h.critAcc = (h.critAcc || 0) + S.crit; let crit = false;
+    if (S.fury) { h.furyN = h.furyId === e.id ? Math.min(5, (h.furyN || 0) + 1) : 0; h.furyId = e.id; dmg *= 1 + S.fury * h.furyN; } // Sangue Quente
+    if (S.slowHit) { e.slow = Math.max(e.slow || 0, S.slowHit); e.slowT = Math.max(e.slowT || 0, 1.5); } // Tridente de Poseidon
     if (h.critAcc >= 1) { h.critAcc -= 1; dmg *= 1.8; crit = true; g.events.push({ k: 'crit', x: e.x, y: e.y }); }
     hurt(g, e, dmg, D.kind, D.pierce || 0, h);
     if (S.onhit && e.hp > 0) hurt(g, e, S.onhit, 'magic', 0, h);
@@ -1363,7 +1395,7 @@ const SIM = (() => {
   }
   function stepHero(g, dt) {
     const h = g.hero, S = heroStats(h), D = HEROES[h.id];
-    g.aura = S.aura; g.ls = S.ls; g.goldP = S.goldP; g.auraRate = S.auraRate; g.bossDmg = S.bossDmg; // usados no cálculo de dano e de ouro
+    g.aura = S.aura; g.ls = S.ls; g.goldP = S.goldP; g.auraRate = S.auraRate; g.bossDmg = S.bossDmg; g.execute = S.execute; g.lowFury = S.lowFury; // usados no cálculo de dano e de ouro
     if (g.duel) { h.maxHp = S.hp; h.dr = S.dr; h.revive = !!S.revive; } // o outro time precisa desses números para acertar este campeão
     if (g.state === 'play' && S.income) { g.income += S.income * dt; const n = Math.floor(g.income); g.gold += n; g.income -= n; }
     h.qcd = Math.max(0, h.qcd - dt); h.wcd = Math.max(0, h.wcd - dt); h.rcd = Math.max(0, h.rcd - dt);
@@ -1610,7 +1642,7 @@ const SIM = (() => {
   }
 
   return { BAL, W, H, BASE, SPAWN, MOUTH, LANES, LANE_ROUTES, LANE_NAMES, RIVER, CAMPS, SOCKETS, SOCK_BONUS, posAt, distTo, laneDist, ENEMIES, TOWERS, ORDER, TOWER_HP, HEROES, HERO_IDS, MAX_LVL, heroStats, xpTo,
-    ITEMS, ITEM_SLOTS, TIERS, BUILDS, roleKey, buyPlan, suggest, owns, TALENTS, TALENT_BY_ID, talentTier, talentPending, buyItem, sellItem, pickTalent,
+    ITEMS, ITEM_SLOTS, TIERS, BUILDS, roleKey, buyPlan, suggest, owns, TALENTS, TALENT_BY_ID, GODS, godCount, heroHit, talentTier, talentPending, buyItem, sellItem, pickTalent,
     roundGroups, roundLanes, hpScale, newGame, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
     CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, attackMove, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, newDuel, stepDuel, canBuild, DUEL };
 })();
@@ -1901,9 +1933,9 @@ const DECOR = (() => { // mata, pedras e ruínas, fixas
     const px = x + (rnd() - .5) * 26, py = y + (rnd() - .5) * 26, roll = rnd();
     const ld = SIM.laneDist(px, py), rd = SIM.distTo(px, py, RIVER);
     if (ld < 66 || rd < 58) { if (rd > 46 && rd < 66 && ld > 70 && roll < .14) out.push({ k: 'deco8', x: px, y: py + 8, s: .42 }); continue; } // juncos na margem
-    if (near(px, py, [BASE, SPAWN], 175) || near(px, py, CAMPS, 105) || near(px, py, ruins, 55) || near(px, py, SOCKETS, 48)) continue;
+    if (near(px, py, [BASE, SPAWN], 175) || near(px, py, CAMPS, 105) || near(px, py, ruins, 60) || near(px, py, SOCKETS, 64)) continue;
     const edge = Math.min(px, py, W - px, H - py), dense = edge < 150 ? .8 : ld > 210 ? .55 : .28;
-    const crownOk = clear(px, py - 55, 70, 55) && clear(px, py - 100, 55, 45) && !SOCKETS.some(o => Math.abs(o.x - px) < 55 && py - o.y > -30 && py - o.y < 130); // copa não cobre estrada nem plataforma
+    const crownOk = clear(px, py - 55, 70, 55) && clear(px, py - 100, 55, 45) && !SOCKETS.some(o => Math.abs(o.x - px) < 55 && py - o.y > -30 && py - o.y < 130) && !ruins.some(o => Math.abs(o.x - px) < 80 && py - o.y > -45 && py - o.y < 150); // copa não cobre estrada, plataforma nem ruína
     if (roll < dense && crownOk) {
       const t = rnd(); out.push({ k: 'arvore' + (t < .6 ? [0, 4, 6, 7][Math.floor(rnd() * 4)] : t < .78 ? 1 : t < .87 ? 5 : t < .94 ? 3 : 2), x: px, y: py, s: .78 + rnd() * .3, tree: true });
     } else if (roll < dense + .09) out.push({ k: 'deco' + [0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 2, 4][Math.floor(rnd() * 12)], x: px, y: py, s: .4 + rnd() * .15 });
@@ -1912,6 +1944,8 @@ const DECOR = (() => { // mata, pedras e ruínas, fixas
   return out.sort((a, b) => a.y - b.y);
 })();
 
+const SOCK_RING = { hill: [20, 12.5, 2], altar: [22, 14, 2] }; // círculo de runas de cada arte, medido na imagem: raio x, raio y, deslocamento y
+function sockRing(c, S, grow = 0) { const [rx, ry, dy] = MAP_ART['base' + ({ hill: 1, altar: 2 }[S.bonus] || 0)] ? SOCK_RING[S.bonus] || [23.5, 15, 1] : [20, 20, 0]; c.beginPath(); c.ellipse(S.x, S.y + dy, rx + grow, ry + grow * ry / rx, 0, 0, Math.PI * 2); }
 function drawPlinth(c, x, y) {
   c.fillStyle = 'rgba(0,0,0,.4)'; c.beginPath(); c.ellipse(x + 3, y + 6, 30, 16, 0, 0, Math.PI * 2); c.fill();
   c.save(); c.translate(x, y);
@@ -1957,8 +1991,10 @@ function renderBg(decor = true) {
   const road = A.estrada ? pat(A.estrada, 150) : '#857b67';
   for (const L of LANES) strokePath(c, L, 70, road);
   for (const L of LANES) strokePath(c, L, 26, 'rgba(255,240,210,.05)');
+  const bridges = []; // centro de cada ponte já desenhada: estradas que cruzam no mesmo ponto ganham uma ponte só
   for (const L of LANES) { // pontes de tábuas onde a rota cruza o rio
-    const on = L.pts.map(p => SIM.distTo(p[0], p[1], RIVER) < 50);
+    const on = L.pts.map(p => SIM.distTo(p[0], p[1], RIVER) < 50), mid = L.pts[on.indexOf(true)];
+    if (mid && bridges.some(b => Math.hypot(b[0] - mid[0], b[1] - mid[1]) < 60)) continue; if (mid) bridges.push(mid);
     c.lineCap = 'butt';
     for (let i = 1; i < L.pts.length; i += 2) if (on[i]) {
       const p = L.pts[i], q = L.pts[i - 1], a = Math.atan2(p[1] - q[1], p[0] - q[0]), nx = -Math.sin(a) * 42, ny = Math.cos(a) * 42;
@@ -2416,7 +2452,7 @@ function draw() {
     const isHover = hover && Math.hypot(hover.x - S.x, hover.y - S.y) < 30;
     if (buildType || isHover || selSock === S.id) {
       const k = selSock === S.id ? 1 : isHover ? .8 : .35 + .25 * Math.sin(time * 4);
-      c.strokeStyle = `rgba(240,213,140,${k})`; c.lineWidth = 2; circle(c, S.x, S.y, 27); c.stroke();
+      c.strokeStyle = `rgba(240,213,140,${k})`; c.lineWidth = 2.5; sockRing(c, S); c.stroke();
     }
     if (buildType && isHover) { drawRange(c, S.x, S.y, TOWERS[buildType].levels[0].range, g.gold >= TOWERS[buildType].levels[0].cost); c.globalAlpha = .65; drawTower(c, buildType, 0, S.x, S.y, -Math.PI / 2, time); c.globalAlpha = 1; }
     else if (selSock === S.id && buildPreview) drawRange(c, S.x, S.y, TOWERS[buildPreview].levels[0].range);
@@ -2992,7 +3028,7 @@ function openShop(sel) { // loja no estilo MOBA: itens por nível, detalhe com a
   const cell = id => { const P = plan(id); return `<button class="icell${id === shopSel ? ' sel' : ''}${sg?.id === id ? ' sug' : ''}${P.ok ? '' : ' poor'}" data-it="${id}" title="${name(id)}">${itemImg(id)}<span>${P.cost}</span>${h.items.includes(id) ? '<i class="own" aria-label="no inventário">✓</i>' : ''}</button>`; };
   const mini = id => `<button class="mini${SIM.owns(h, id) ? ' have' : ''}${id === shopSel ? ' sel' : ''}" data-it="${id}" title="${name(id)} · ${I[id].cost}">${itemImg(id)}</button>`;
   const tree = id => `<div class="node">${mini(id)}${I[id].from ? `<div class="kids">${I[id].from.map(tree).join('')}</div>` : ''}</div>`;
-  const S = I[shopSel], P = plan(shopSel), why = !P.ok ? (P.slots > SIM.ITEM_SLOTS ? 'Inventário cheio: venda um item.' : `Faltam ${P.cost - g.gold} de ouro.`) : '';
+  const S = I[shopSel], P = plan(shopSel), why = !P.ok ? (P.dup ? 'Você já tem este lendário: o efeito único não soma.' : P.slots > SIM.ITEM_SLOTS ? 'Inventário cheio: venda um item.' : `Faltam ${P.cost - g.gold} de ouro.`) : '';
   modal.innerHTML = `<div class="card shopcard" role="dialog" aria-label="Loja de itens">
     <div class="shophead"><h2>Loja</h2><span class="sub">Ouro <b class="gold">${g.gold}</b> · espaços ${h.items.length}/${SIM.ITEM_SLOTS}${pvp.active ? '' : ' · jogo pausado'}</span><button class="primary" id="m-close">Voltar <kbd>Esc</kbd></button></div>
     <div class="sugrow"><span class="lbl">Caminho de ${esc(D.role)}</span>${path.map(id => `<button class="mini${SIM.owns(h, id) ? ' have' : ''}${sg?.target === id ? ' next' : ''}" data-it="${id}" title="${name(id)}">${itemImg(id)}</button>`).join('<i class="arr">›</i>')}
@@ -3031,8 +3067,9 @@ function openTalent() {
   const h = g.hero; if (!SIM.talentPending(h) || g.state === 'won' || g.state === 'lost') return;
   sound.wake(); const tier = h.talents.length, D = SIM.HEROES[h.id], nm = T => typeof T.name === 'function' ? T.name(D) : T.name;
   modal.innerHTML = `<div class="card" role="dialog" aria-label="Escolher talento"><h2>Talento do nível ${(tier + 1) * 3}</h2>
-    <p class="sub">${D.name} escolhe um aprimoramento permanente. A cada 3 níveis vem uma nova escolha.</p>
-    <div class="talents">${SIM.TALENTS[tier].map(T => `<button class="talent" data-tal="${T.id}"><b>${nm(T)}</b><span>${T.desc(D)}</span></button>`).join('')}</div>
+    <p class="sub">${D.name} escolhe um aprimoramento permanente. Cada talento é de um deus: com 3 do mesmo deus vem o Favor; com os 6, a Bênção completa.</p>
+    <div class="talents">${SIM.TALENTS[tier].map(T => { const G = SIM.GODS[T.god], n = SIM.godCount(h)[T.god], nx = n + 1 >= 6 ? G.full : n + 1 >= 3 && n < 3 ? G.favor : null;
+      return `<button class="talent" data-tal="${T.id}" style="border-top: 3px solid ${G.col}"><i class="god" style="color:${G.col}">${G.name} · ${G.txt} · ${n}/3${n >= 3 ? ' (Favor ativo)' : ''}</i><b>${nm(T)}</b><span>${T.desc(D)}</span>${nx ? `<em class="favor">Com este: ${nx.name} (${nx.desc})</em>` : ''}</button>`; }).join('')}</div>
     <div class="row"><button id="m-close">Escolher depois <kbd>Esc</kbd></button></div></div>`;
   modal.hidden = false;
   modal.querySelectorAll('[data-tal]').forEach(b => b.onclick = () => { SIM.pickTalent(g, b.dataset.tal); drain(); if (!duel.on && SIM.talentPending(g.hero)) openTalent(); else closeModal(); }); // no duelo o talento vale no turno seguinte
@@ -3048,7 +3085,8 @@ function heroExtras() { // inventário, talentos escolhidos e bônus das caçada
   $('#inv').querySelectorAll('.slot').forEach(b => b.onclick = openShop);
   const tal = h.talents.map(id => { const T = SIM.TALENT_BY_ID[id]; return typeof T.name === 'function' ? T.name(D) : T.name; });
   const hunts = Object.values(ENEMIES).filter(E => E.neutral).map(E => [E, h.perks.filter(p => p === E.neutral.perk).length]).filter(([, n]) => n).map(([E, n]) => `${E.name.split(' ')[0]} ×${n} (${E.neutral.txt})`);
-  $('#perks').innerHTML = [tal.length ? `<b>Talentos:</b> ${tal.join(', ')}` : '', hunts.length ? `<b>Caçadas:</b> ${hunts.join(' · ')}` : ''].filter(Boolean).join('<br>');
+  const fav = SIM.godCount(h).flatMap((n, i) => n >= 6 ? [SIM.GODS[i].full.name] : n >= 3 ? [SIM.GODS[i].favor.name] : []);
+  $('#perks').innerHTML = [tal.length ? `<b>Talentos:</b> ${tal.join(', ')}` : '', fav.length ? `<b>Patronos:</b> ${fav.join(', ')}` : '', hunts.length ? `<b>Caçadas:</b> ${hunts.join(' · ')}` : ''].filter(Boolean).join('<br>');
 }
 
 function useAbility(k, fromKey) { // habilidade com alvo: entra no modo de mira (ou lança no mouse, com a mira rápida); sem alvo: lança na hora
@@ -3347,7 +3385,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v57'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v59'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).
@@ -3650,7 +3688,7 @@ function tutMark(c) { // a plataforma livre mais perto do cristal pisca enquanto
   if (tut.shown < 0 || !TUT[tut.shown]?.mark) return;
   let best = null, bd = Infinity; for (const S of SOCKETS) { if (SIM.towerAt(g, S.id)) continue; const d = Math.hypot(S.x - BASE.x, S.y - BASE.y); if (d > 260 && S.x > 280 && d < bd) { bd = d; best = S; } /* longe da barra de torres, que cobre a beira esquerda */ }
   if (!best) return; const k = .5 + .5 * Math.sin(time * 5);
-  c.save(); c.strokeStyle = `rgba(240,213,140,${.55 + .4 * k})`; c.lineWidth = 4; c.beginPath(); c.ellipse(best.x, best.y + 4, 44 + 6 * k, 19 + 3 * k, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+  c.save(); c.strokeStyle = `rgba(240,213,140,${.55 + .4 * k})`; c.lineWidth = 4; sockRing(c, best, 2 + 4 * k); c.stroke(); c.restore();
 }
 $('#tut-ok').onclick = () => { if (tutPause) { tutPause = false; tut.at = time; } else { tut.i++; tut.shown = -1; } }; // pausado: Continuar volta ao jogo e a dica fica na tela até ser feita
 $('#tut-skip').onclick = tutEnd;
