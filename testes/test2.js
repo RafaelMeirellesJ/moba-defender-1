@@ -184,6 +184,16 @@ const { TOWERS, SOCKETS, LANES } = SIM;
   }
 }
 
+// resistência a controle nas ondas: atordoado não renova e, quando acaba, fica imune por um instante (sem prender a horda para sempre)
+{
+  const g = SIM.newGame('kaela'); g.gold = 1e5; SIM.callWave(g); g.queue = [];
+  const S = SIM.SOCKETS.find(S => SIM.canPlace(g, S.id, 'storm')); const t = SIM.place(g, S.id, 'storm'); SIM.upgrade(g, t); SIM.upgrade(g, t); SIM.upgrade(g, t, 'b'); SIM.upgrade(g, t);
+  for (let i = 0; i < 4; i++) { const S2 = SIM.SOCKETS.find(S => SIM.canPlace(g, S.id, 'glacial')); const t2 = SIM.place(g, S2.id, 'glacial'); SIM.upgrade(g, t2); SIM.upgrade(g, t2); SIM.upgrade(g, t2, 'a'); SIM.upgrade(g, t2); }
+  g.queue.push(...Array.from({ length: 30 }, (_, i) => ({ at: g.t + i * 0.3, type: 'siege', wave: 30, lane: i % 6 })));
+  let preso = 0, vivo = 0; for (let k = 0; k < 30 * 40; k++) { SIM.step(g, 1 / 30); for (const x of g.enemies) if (x.hp > 0) { vivo++; if (x.stunT > 0) preso++; } }
+  assert(vivo > 0 && preso / vivo < 0.6, 'com várias torres de controle, a horda fica presa menos de 60% do tempo: ' + Math.round(preso / vivo * 100) + '%');
+}
+
 // ordem de ataque: clique num inimigo faz o campeão ir até ele e atacar esse alvo, mesmo com outro mais perto
 {
   const g = SIM.newGame('sylra'); g.state = 'play'; g.countdown = 1e9; const h = g.hero; h.x = 1000; h.y = 700;

@@ -1286,13 +1286,15 @@ const SIM = (() => {
     h.focus = u.id; h.tx = h.ty = null; g.events.push({ k: 'order', id: u.id }); return u;
   }
   const segDist = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+  const CC_REST = 1.5; // segundos de imunidade a atordoar depois que um atordoamento acaba (inimigos das ondas)
   function stun(e, t) {
     if (e.hero && e.view) { // campeão do outro time: retorno decrescente (100%, 50%, 25%, depois 1 s imune)
       const now = e.view.t; if (now < (e.ccImm || 0)) return;
       const n = now - (e.ccAt ?? -99) < 6 ? (e.ccN || 0) + 1 : 0; e.ccAt = now; e.ccN = n; t *= [1, 0.5, 0.25][n] ?? 0;
       if (n >= 2) e.ccImm = now + t + 1; if (t > 0) e.stunT = Math.max(e.stunT || 0, t); return;
     }
-    const E = ENEMIES[e.type]; e.stunT = Math.max(e.stunT || 0, E.boss || E.champ ? t / 2 : t);
+    if (e.stunT > 0 || e.ccRest > 0) return; // resistência a controle: atordoado não renova, e depois fica imune por CC_REST s (senão torres de controle prendem a horda para sempre)
+    const E = ENEMIES[e.type]; e.stunT = E.boss || E.champ ? t / 2 : t;
   }
   function towerBuff(g, t, f) { // soma dos reforços ativos que alcançam esta torre
     let v = 0;
@@ -1606,7 +1608,8 @@ const SIM = (() => {
       const E = ENEMIES[e.type];
       if (e.slowT > 0) { e.slowT -= dt; if (e.slowT <= 0) e.slow = 0; }
       if (e.burnT > 0) { e.burnT -= dt; hurt(g, e, e.burn * dt, 'magic', 0, e.burnSrc); if (e.hp <= 0) continue; }
-      if (e.stunT > 0) { e.stunT -= dt; e.fighting = false; continue; } // atordoado: não anda nem ataca
+      if (e.stunT > 0) { e.stunT -= dt; e.fighting = false; if (e.stunT <= 0) e.ccRest = CC_REST; continue; } // atordoado: não anda nem ataca
+      if (e.ccRest > 0) e.ccRest -= dt;
       if (E.heal && (e.hcd -= dt) <= 0) {
         e.hcd = 1.2;
         for (const o of g.enemies) if (o.hp > 0 && o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= 90) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * E.heal);
