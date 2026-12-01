@@ -56,6 +56,7 @@ body.duel #b-wave { display: none !important; } /* no duelo as rodadas têm hora
 .net { font: 600 12px Rubik, sans-serif; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.45); white-space: nowrap; }
 .net.ok { color: #8ee88a; } .net.mid { color: #f0d070; } .net.bad { color: #ff8a70; }
 #cv.alvo { cursor: crosshair; } #cv.amove { cursor: cell; }
+.bonus { font-weight: 600; } .bonus.hill { color: #ffd27a; } .bonus.altar { color: #cfa3ff; }
 .salalog { font-size: .78em; line-height: 1.35; }
 .salacode { font-size: 1.7em; letter-spacing: .18em; color: #f0d58c; user-select: all; }
 .nickrow input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--gold); background: #0b1218; color: inherit; font: inherit; }
@@ -471,7 +472,8 @@ const SIM = (() => {
     }
     picked.forEach((S, i) => { S.bonus = i % 2 ? 'altar' : 'hill'; });
   }
-  const SOCK_BONUS = { hill: { range: 1.2 }, altar: { dmg: 1.25 } };
+  // plataformas especiais: a colina vê longe e alcança quem voa; o altar rúnico bate mais forte e mais rápido
+  const SOCK_BONUS = { hill: { range: 1.3, air: true }, altar: { dmg: 1.3, rate: 0.8 } };
 
   // velocidade em pixels/s; armor corta dano físico, resist corta dano mágico; champ = para e ataca torres e o campeão do jogador
   const ENEMIES = {
@@ -959,7 +961,7 @@ const SIM = (() => {
   const levelStats = (type, lvl, spec) => lvl < 3 ? TOWERS[type].levels[lvl] : TOWERS[type].specs[spec].levels[lvl - 3];
   function stats(t) { // nível + especialização + bônus da plataforma
     const S = levelStats(t.type, t.lvl, t.spec), b = SOCK_BONUS[t.bonus];
-    return b ? { ...S, range: S.range * (b.range || 1), dmg: S.dmg * (b.dmg || 1) } : S;
+    return b ? { ...S, range: S.range * (b.range || 1), dmg: S.dmg * (b.dmg || 1), rate: S.rate * (b.rate || 1) } : S;
   }
   // até o nível 3 é linear; no 3 escolhe-se o ramo (spec 'a' ou 'b'); o 5 é o máximo
   function upgradeCost(t, spec) {
@@ -1138,7 +1140,7 @@ const SIM = (() => {
       }
     } else if (t.type === 'cannon') {
       const flight = S.range > 250 ? 1.2 : 0.8, moving = !e.fighting && e.lane >= 0, [tx, ty] = moving ? posAt(LANES[e.lane], e.d + (e.dir || 1) * e.speed * (1 - e.slow) * flight) : [e.x, e.y]; // mira à frente do alvo
-      g.shots.push({ k: 'cannon', x0: t.x, y0: t.y - 34, tx, ty, t: 0, dur: flight, dmg: S.dmg, splash: S.splash, burn: S.burn || 0, src: t });
+      g.shots.push({ k: 'cannon', x0: t.x, y0: t.y - 34, tx, ty, t: 0, dur: flight, dmg: S.dmg, splash: S.splash, burn: S.burn || 0, src: t, air: !!SOCK_BONUS[t.bonus]?.air });
     } else if (t.type === 'glacial') {
       const hits = S.aura ? g.enemies.filter(o => o.hp > 0 && Math.hypot(o.x - t.x, o.y - t.y) <= S.range) : [e];
       if (!S.aura && S.splash) for (const o of g.enemies) if (o !== e && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) <= S.splash) hits.push(o);
@@ -1375,7 +1377,7 @@ const SIM = (() => {
   function stepTowers(g, dt) {
     for (const t of g.towers) {
       t.cd -= dt; if (t.cd > 0) continue;
-      const S = stats(t), e = pick(g, t, S, TOWERS[t.type].air);
+      const S = stats(t), e = pick(g, t, S, TOWERS[t.type].air || !!SOCK_BONUS[t.bonus]?.air);
       if (!e) { t.cd = 0; continue; }
       const near = g.auraRate && !g.hero.dead && Math.hypot(g.hero.x - t.x, g.hero.y - t.y) <= 260 ? g.auraRate : 0;
       fire(g, t, e, S); t.cd += S.rate / (1 + towerBuff(g, t, 'rate') + near);
@@ -1387,7 +1389,7 @@ const SIM = (() => {
         s.t += dt;
         if (s.t >= s.dur) {
           s.done = true;
-          for (const e of g.enemies) if (e.hp > 0 && !ENEMIES[e.type].flying && Math.hypot(e.x - s.tx, e.y - s.ty) <= s.splash) {
+          for (const e of g.enemies) if (e.hp > 0 && (!ENEMIES[e.type].flying || s.air) && Math.hypot(e.x - s.tx, e.y - s.ty) <= s.splash) {
             hurt(g, e, s.dmg, 'phys', 0, s.src);
             if (s.burn) { e.burn = s.burn; e.burnT = 3; e.burnSrc = s.src; e.burnG = g; }
           }
@@ -2376,6 +2378,11 @@ function draw() {
     }
   }
   for (const t of g.towers) { const b = SIM.towerBuff(g, t, 'rate'); if (b) { c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(255,220,120,${.45 + .25 * Math.sin(time * 6 + t.id)})`; c.lineWidth = 3; c.beginPath(); c.ellipse(t.x, t.y + 4, 30, 13, 0, 0, Math.PI * 2); c.stroke(); c.restore(); } }
+  for (const S of SOCKETS) if (S.bonus) { // plataformas especiais brilham no chão; com torre em cima, brilham mais
+    const on = g.towers.some(t => t.sock === S.id) || (g.etowers || []).some(t => t.sock === S.id), col = S.bonus === 'hill' ? '255,205,100' : '190,120,255';
+    c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(${col},${(on ? .55 : .25) + .2 * Math.sin(time * 2.5 + S.id)})`; c.lineWidth = on ? 3 : 2;
+    c.beginPath(); c.ellipse(S.x, S.y + 4, 40, 17, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+  }
   const ents = []; // tudo o que fica em pé, em ordem de profundidade (y): [y, x, desenho]
   ents.push([SIM.MOUTH[1] - 40, SIM.MOUTH[0], () => drawPortal(c)]); // sempre atrás dos inimigos: eles aparecem assim que saem
   for (const t of g.towers) ents.push([t.y, t.x, () => drawTower(c, t.type, t.lvl, t.x, t.y, t.ang, time, t.spec, t)]);
@@ -2762,7 +2769,7 @@ function refresh(force) {
   if (t) {
     const D = TOWERS[t.type], P = t.spec && D.specs[t.spec], c = SIM.upgradeCost(t), last = t.lvl === 4, choose = t.lvl === 2;
     const N = last || choose ? null : SIM.stats({ ...t, lvl: t.lvl + 1 });
-    const bonus = t.bonus ? `<p class="muted">${t.bonus === 'hill' ? 'Na colina: +20% de alcance.' : 'No altar rúnico: +25% de dano.'}</p>` : '';
+    const bonus = t.bonus ? `<p class="bonus ${t.bonus}">${t.bonus === 'hill' ? 'Na colina: +30% de alcance, e acerta inimigos voadores com qualquer torre.' : 'No altar rúnico: +30% de dano e atira 25% mais rápido.'}</p>` : '';
     const specs = choose ? `<p class="muted">Nível 4: escolha a especialização desta torre.</p><div class="specs">${['a', 'b'].map(k => { const Q = D.specs[k], qc = Q.levels[0].cost;
       return `<button data-spec="${k}" ${g.gold < qc ? 'disabled' : ''}><b>${Q.name}</b><span>${Q.desc}</span><span class="cs">${qc} ouro</span></button>`; }).join('')}</div>` : '';
     info.innerHTML = `<h3>${P ? P.name : D.name} · nível ${t.lvl + 1}/5</h3>${P ? `<p class="muted">${P.desc}</p>` : ''}${statRows(t.type, SIM.stats(t), N)}${bonus}
@@ -2777,7 +2784,7 @@ function refresh(force) {
   } else if (selSock != null) {
     const B = SOCKETS[selSock].bonus;
     if (!SIM.canBuild(g, selSock)) info.innerHTML = `<h3>Plataforma do adversário</h3><p>Fica na metade do mapa do outro time. Construa nas plataformas do seu lado.</p>`; else
-    info.innerHTML = `<h3>${B === 'hill' ? 'Colina' : B === 'altar' ? 'Altar rúnico' : 'Plataforma livre'}</h3><p>${B === 'hill' ? 'Torre construída aqui ganha +20% de alcance. ' : B === 'altar' ? 'Torre construída aqui ganha +25% de dano. ' : ''}Escolha uma torre na barra ao lado para construir aqui.</p>${wavePreview()}`;
+    info.innerHTML = `<h3>${B === 'hill' ? 'Colina' : B === 'altar' ? 'Altar rúnico' : 'Plataforma livre'}</h3><p>${B === 'hill' ? 'Torre construída aqui ganha +30% de alcance e passa a acertar inimigos voadores, até o canhão. ' : B === 'altar' ? 'Torre construída aqui ganha +30% de dano e atira 25% mais rápido. ' : ''}Escolha uma torre na barra ao lado para construir aqui.</p>${wavePreview()}`;
   } else if (buildType) {
     const D = TOWERS[buildType];
     info.innerHTML = `<h3>${D.name} · ${D.levels[0].cost} ouro</h3><p>${DESC[buildType]}</p>${statRows(buildType, D.levels[0], null)}
@@ -3199,7 +3206,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v47'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v48'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;

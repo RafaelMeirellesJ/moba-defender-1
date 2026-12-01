@@ -39,7 +39,8 @@ const { TOWERS, SOCKETS, LANES } = SIM;
   const t = SIM.place(g, 0, 'cannon'); SIM.upgrade(g, t); SIM.upgrade(g, t);
   assert(!SIM.upgrade(g, t), 'nível 3 pede ramo'); assert(SIM.upgrade(g, t, 'b') && t.spec === 'b' && t.lvl === 3 && SIM.stats(t).burn === 18);
   assert(SIM.upgrade(g, t) && t.lvl === 4 && !SIM.upgrade(g, t), 'nível 5 é o máximo');
-  const hill = SOCKETS.find(S => S.bonus === 'hill'), h = SIM.place(g, hill.id, 'sentinel'); assert(Math.abs(SIM.stats(h).range - 180) < 1e-9, 'colina +20%');
+  const hill = SOCKETS.find(S => S.bonus === 'hill'), h = SIM.place(g, hill.id, 'sentinel'); assert(Math.abs(SIM.stats(h).range - 195) < 1e-9, 'colina +30%');
+  { const alt = SOCKETS.find(S => S.bonus === 'altar'), A = SIM.place(g, alt.id, 'sentinel'), B = SIM.TOWERS.sentinel.levels[0]; if (A) assert(Math.abs(SIM.stats(A).dmg - B.dmg * 1.3) < 1e-9 && Math.abs(SIM.stats(A).rate - B.rate * 0.8) < 1e-9, 'altar +30% de dano e tiro mais rápido'); }
   assert(g.neutrals.length === 4 && new Set(g.neutrals.map(m => m.type)).size === 4, 'quatro criaturas diferentes');
   // caça ao cervo: Bênção Rúnica
   const g2 = SIM.newGame('kaela'); g2.state = 'play'; g2.countdown = 1e9; const stag = g2.neutrals.find(m => m.type === 'stag');
