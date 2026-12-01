@@ -3316,7 +3316,7 @@ const VERSAO = 'v53'; // aparece na janela Online: confirma que os dois lados ab
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).
-const SALA_SERVIDOR = ''; // endereço que o `npx wrangler deploy` mostrar (https://moba-salas.SEU-NOME.workers.dev); vazio = só o MQTT público
+const SALA_SERVIDOR = 'https://moba-salas.rafael-mj.workers.dev'; // servidor de salas (servidor/, publicado na Cloudflare); vazio = só o MQTT público
 const SALA_URL = (() => { // ?salas=http://localhost:8787 troca o servidor, só para testar no próprio computador
   try { const q = new URLSearchParams(location.search).get('salas'); if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return q; } catch {}
   return SALA_SERVIDOR;
