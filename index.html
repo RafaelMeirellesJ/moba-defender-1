@@ -3312,38 +3312,76 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v52'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v53'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
-// shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
+// Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
+// o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).
+const SALA_SERVIDOR = ''; // endereço que o `npx wrangler deploy` mostrar (https://moba-salas.SEU-NOME.workers.dev); vazio = só o MQTT público
+const SALA_URL = (() => { // ?salas=http://localhost:8787 troca o servidor, só para testar no próprio computador
+  try { const q = new URLSearchParams(location.search).get('salas'); if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return q; } catch {}
+  return SALA_SERVIDOR;
+})();
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
-const SALA_ERR = { semsala: 'Não achei essa sala. Confira o código com quem criou e se a pessoa ainda está com a sala aberta.', rede: 'Sem conexão com o servidor de salas. Dentro do Claude essa ligação é bloqueada: para jogar com um amigo, os dois abrem o jogo em jpschwab.github.io/moba-defender' };
+const SALA_ERR = { semsala: 'Não achei essa sala. Confira o código com quem criou e se a pessoa ainda está com a sala aberta.', cheia: 'Essa sala já tem dois jogadores. Peça um código novo para quem criou.',
+  rede: 'Sem conexão com o servidor de salas. Confira a internet e tente de novo. Dentro do Claude essa ligação é bloqueada: para jogar com um amigo, os dois abrem o jogo pelo endereço do site.' };
 function salaSay(st) { sala2.st = st; if ($('#d-pvp').open) pvpRender(); }
 function salaClose() { // desfaz a sala por código e devolve a sala do Claude, se havia
   const pr = sala2.peer; sala2.peer = sala2.conn = null; try { pr?.destroy(); } catch {}
   if (sala2.on) { sala2.on = false; pvp.room = sala2.prev; pvp.ok = !!pvp.room; }
 }
+const salaCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
+// Os dois jeitos de chegar ao outro jogador têm a mesma cara: publish(texto), on('message' | 'close'), end(). Cada um resolve com { cli } ou { erro }.
+function salaWs(code, host, me) { // servidor de salas próprio: ele mesmo só aceita um criador e um convidado por código
+  return new Promise(done => {
+    let ws, fim = false; const ev = {}, acaba = r => { if (!fim) { fim = true; clearTimeout(t); done(r); } };
+    const cli = { kind: 'servidor', connected: false, on: (k, f) => { ev[k] = f; }, publish: s => { try { ws.send(s); } catch {} }, end: () => { try { ws.close(1000); } catch {} } };
+    const t = setTimeout(() => { acaba({ erro: 'rede' }); cli.end(); }, 6000);
+    try { ws = new WebSocket(SALA_URL.replace(/^http/, 'ws').replace(/\/+$/, '') + '/sala/' + code + '?papel=' + (host ? 'h' : 'g') + '&id=' + me); } catch { return acaba({ erro: 'rede' }); }
+    ws.onmessage = e => {
+      if (typeof e.data !== 'string') return;
+      if (!fim) { let m; try { m = JSON.parse(e.data); } catch { return; } if (m?.srv === 'ok') { cli.connected = true; acaba({ cli }); } else acaba({ erro: ['semsala', 'cheia', 'ocupada'].includes(m?.srv) ? m.srv : 'rede' }); return; }
+      ev.message?.(e.data);
+    };
+    ws.onclose = () => { const era = cli.connected; cli.connected = false; acaba({ erro: 'rede' }); if (era) ev.close?.(); };
+  });
+}
+async function salaMqtt(code, host, me) { // reserva: servidor MQTT público; cada lado fala no seu tópico e ouve o do outro
+  try { if (!window.mqtt) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = MQTT_LIB; sc.onload = ok; sc.onerror = no; document.head.append(sc); }); }
+  catch { return { erro: 'rede', log: 'a biblioteca do servidor público não carregou' }; }
+  const base = 'mobadefender/sala/' + code + '/', falo = base + (host ? 'h' : 'g'), ouco = base + (host ? 'g' : 'h');
+  return new Promise(done => {
+    let c, fim = false; const ev = {}, acaba = r => { if (!fim) { fim = true; done(r); } };
+    try { c = mqtt.connect(MQTT_URL, { connectTimeout: 8000, reconnectPeriod: 2000, will: { topic: falo, payload: JSON.stringify({ bye: 1, de: me }) } }); } catch { return acaba({ erro: 'rede' }); }
+    const cli = { kind: 'público', get connected() { return c.connected; }, on: (k, f) => { ev[k] = f; }, publish: s => { try { c.publish(falo, s); } catch {} }, end: () => { try { c.end(); } catch {} } };
+    c.on('error', e => { if (!fim) { cli.end(); acaba({ erro: 'rede', log: 'erro do servidor público: ' + String(e?.message || e).slice(0, 60) }); } });
+    c.on('close', () => { if (fim) ev.close?.(); });
+    c.on('message', (tp, raw) => { if (fim) ev.message?.(String(raw)); });
+    c.on('connect', () => { if (!fim) c.subscribe(ouco, e => { if (e) { cli.end(); acaba({ erro: 'rede' }); } else acaba({ cli }); }); });
+    setTimeout(() => { if (!fim) { cli.end(); acaba({ erro: 'rede', log: 'sem conexão com o servidor público em 10 s' }); } }, 10000);
+  });
+}
 async function salaOpen(code) { // sem código: cria a sala; com código: entra nela
-  const host = !code; code = (code || Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('')).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const host = !code; code = (code || salaCode()).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   if (!code || pvp.active || pvp.match) return;
   salaClose(); sala2.code = code; sala2.log = []; sala2.direct = false; salaLog((host ? 'criar sala ' : 'entrar na sala ') + code); salaSay('Conectando…');
-  try { if (!window.mqtt) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = MQTT_LIB; sc.onload = ok; sc.onerror = no; document.head.append(sc); }); }
-  catch { salaLog('a biblioteca de conexão não carregou'); return salaSay(SALA_ERR.rede); }
-  // cada lado fala no seu canal e ouve o do outro; "de" e "para" são rótulos de quem está nesta sala, nunca autoridade
-  const base = 'mobadefender/sala/' + code + '/', falo = base + (host ? 'h' : 'g'), ouco = base + (host ? 'g' : 'h'), me = (host ? 'h' : 'g') + Math.random().toString(36).slice(2, 8), ev = {};
+  // "de" e "para" são rótulos de quem está nesta sala, nunca autoridade
+  const me = (host ? 'h' : 'g') + Math.random().toString(36).slice(2, 8), ev = {};
   let foe = null, cli = null;
-  const pub = m => { try { cli.publish(falo, JSON.stringify({ ...m, de: me, para: foe })); } catch {} };
-  // ligação direta entre os dois computadores: o servidor de recados fica longe (0,2 s só de ida e volta até ele), então ele só apresenta um ao outro.
-  // Sem ligação direta (rede que não deixa), tudo segue pelo servidor, mais lento.
-  let pc = null, dc = null;
-  const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+  const pub = m => { try { cli?.publish(JSON.stringify({ ...m, de: me, para: foe })); } catch {} };
+  // ligação direta entre os dois computadores (criptografada pelo navegador): o servidor só apresenta um ao outro.
+  // Dois canais: "jogo", que garante a entrega, e "turnos", sem fila, para os comandos da partida (cada pacote repete os anteriores, então um perdido não faz falta e não atrasa os seguintes).
+  // Sem ligação direta (rede que não deixa), tudo segue pelo servidor.
+  let pc = null, dc = null, fast = null;
+  const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
   const pronto = c => new Promise(r => { if (c.iceGatheringState === 'complete') return r(); const t = setTimeout(r, 3000); c.addEventListener('icegatheringstatechange', () => { if (c.iceGatheringState === 'complete') { clearTimeout(t); r(); } }); });
   const usaDc = ch => {
-    ch.onopen = () => { if (sala2.peer === link) { dc = ch; sala2.direct = true; salaLog('ligação direta aberta'); } };
-    ch.onclose = () => { if (dc === ch) { dc = null; sala2.direct = false; if (sala2.peer === link) salaLog('ligação direta caiu, seguindo pelo servidor'); } };
+    const turnos = ch.label === 'turnos';
+    ch.onopen = () => { if (sala2.peer !== link) return; if (turnos) fast = ch; else { dc = ch; sala2.direct = true; salaLog('ligação direta aberta'); } };
+    ch.onclose = () => { if (turnos) { if (fast === ch) fast = null; return; } if (dc === ch) { dc = null; sala2.direct = false; if (sala2.peer === link) salaLog('ligação direta caiu, seguindo pelo servidor'); } };
     ch.onmessage = e => { let d; try { d = JSON.parse(e.data); } catch { return; } if (sala2.peer === link) ev.data?.(d); };
   };
   const abrirDireto = async () => { try {
-      pc = new RTCPeerConnection(ICE); usaDc(pc.createDataChannel('jogo'));
+      pc = new RTCPeerConnection(ICE); usaDc(pc.createDataChannel('jogo')); usaDc(pc.createDataChannel('turnos', { ordered: false, maxRetransmits: 0 }));
       await pc.setLocalDescription(await pc.createOffer()); await pronto(pc); pub({ sig: { offer: pc.localDescription.sdp } });
       setTimeout(() => { if (!dc && sala2.peer === link) salaLog('sem ligação direta, seguindo pelo servidor'); }, 8000);
     } catch { salaLog('ligação direta indisponível neste navegador'); } };
@@ -3351,19 +3389,30 @@ async function salaOpen(code) { // sem código: cria a sala; com código: entra 
       if (!host && typeof sig.offer === 'string' && !pc) { pc = new RTCPeerConnection(ICE); pc.ondatachannel = e => usaDc(e.channel); await pc.setRemoteDescription({ type: 'offer', sdp: sig.offer }); await pc.setLocalDescription(await pc.createAnswer()); await pronto(pc); pub({ sig: { answer: pc.localDescription.sdp } }); }
       else if (host && typeof sig.answer === 'string' && pc && !pc.currentRemoteDescription) await pc.setRemoteDescription({ type: 'answer', sdp: sig.answer });
     } catch { salaLog('ligação direta recusada, seguindo pelo servidor'); } };
-  const link = sala2.peer = { send: d => { if (dc?.readyState === 'open') { try { dc.send(JSON.stringify(d)); return; } catch {} } pub({ d }); }, on: (k, f) => { ev[k] = f; },
-    destroy() { pub({ bye: 1 }); try { pc?.close(); } catch {} try { cli.end(); } catch {} } };
+  const send = d => { if (dc?.readyState === 'open') { try { dc.send(JSON.stringify(d)); return; } catch {} } pub({ d }); };
+  const link = sala2.peer = { send, fast: d => { if (fast?.readyState === 'open') { try { fast.send(JSON.stringify(d)); return; } catch {} } send(d); }, on: (k, f) => { ev[k] = f; },
+    destroy() { pub({ bye: 1 }); try { pc?.close(); } catch {} try { cli?.end(); } catch {} } };
   const fail = t => { if (sala2.peer !== link || sala2.conn) return; salaClose(); salaSay(t); };
-  try { cli = mqtt.connect(MQTT_URL, { connectTimeout: 8000, reconnectPeriod: 2000, will: { topic: falo, payload: JSON.stringify({ bye: 1, de: me }) } }); } catch { return fail(SALA_ERR.rede); }
-  cli.on('error', e => { salaLog('erro do servidor: ' + String(e?.message || e).slice(0, 60)); fail(SALA_ERR.rede); });
-  cli.on('close', () => { if (sala2.peer === link) salaLog('conexão com o servidor caiu'); });
-  cli.on('connect', () => { salaLog('servidor conectado'); cli.subscribe(ouco, e => { if (sala2.peer !== link || sala2.conn) return; if (e) return fail(SALA_ERR.rede); salaLog(host ? 'sala aberta, esperando o amigo' : 'chamando quem criou a sala'); if (host) salaSay('wait'); else pub({ oi: 1 }); }); });
-  cli.on('message', (t, raw) => { // o que chega é dado de outra pessoa: só estado, nunca comando
+  const timer = setTimeout(() => { if (sala2.peer === link && !sala2.conn && sala2.st === 'Conectando…') { salaLog(cli ? 'ninguém respondeu nesse código em 20 s' : 'sem conexão com os servidores em 20 s'); fail(cli ? SALA_ERR.semsala : SALA_ERR.rede); } }, 20000);
+  // 1) servidor próprio; 2) reserva pública. Quem entra e não acha a sala no servidor próprio ainda procura na reserva (quem criou pode ter caído nela).
+  let r = { erro: 'rede' };
+  if (SALA_URL) {
+    for (let n = 0; n < 3; n++) { r = await salaWs(code, host, me); if (r.erro !== 'ocupada') break; code = sala2.code = salaCode(); salaLog('código em uso, trocado por ' + code); }
+    if (sala2.peer !== link) return r.cli?.end();
+    if (r.erro === 'cheia') { clearTimeout(timer); return fail(SALA_ERR.cheia); }
+    if (r.erro) salaLog(r.erro === 'semsala' ? 'sala não está no servidor de salas, procurando na reserva' : 'servidor de salas fora do ar, usando a reserva');
+  }
+  if (!r.cli) { r = await salaMqtt(code, host, me); if (r.log) salaLog(r.log); }
+  if (sala2.peer !== link) return r.cli?.end();
+  if (!r.cli) { clearTimeout(timer); return fail(SALA_ERR.rede); }
+  cli = r.cli;
+  cli.on('close', () => { if (sala2.peer !== link) return; salaLog('conexão com o servidor caiu'); if (!foe && cli.kind === 'servidor') fail(SALA_ERR.rede); }); // o público tenta religar sozinho
+  cli.on('message', raw => { // o que chega é dado de outra pessoa: só estado, nunca comando
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.de !== 'string' || sala2.peer !== link) return;
     if (!foe) { // ainda sem par: quem criou fica com o primeiro que chamar; quem entrou espera a resposta endereçada a ele
       if (host ? !m.oi : !(m.ola && m.para === me)) return;
-      foe = m.de; if (host) pub({ ola: 1 }); sala2.conn = link; salaLog(host ? 'o amigo chegou, ligados' : 'quem criou respondeu, ligados'); if (host) abrirDireto(); return salaRoom(link, me, foe, host);
+      foe = m.de; clearTimeout(timer); if (host) pub({ ola: 1 }); sala2.conn = link; salaLog(host ? 'o amigo chegou, ligados' : 'quem criou respondeu, ligados'); if (host) abrirDireto(); return salaRoom(link, me, foe, host);
     }
     if (m.de !== foe) return;
     if (m.bye) { salaLog('o outro lado saiu'); return ev.close?.(); }
@@ -3371,7 +3420,9 @@ async function salaOpen(code) { // sem código: cria a sala; com código: entra 
     if (m.para === me && m.sig && typeof m.sig === 'object') return direto(m.sig);
     if (m.para === me && 'd' in m) ev.data?.(m.d);
   });
-  setTimeout(() => { if (sala2.peer === link && !sala2.conn && sala2.st === 'Conectando…') { salaLog(cli.connected ? 'ninguém respondeu nesse código em 15 s' : 'sem conexão com o servidor em 15 s'); fail(cli.connected ? SALA_ERR.semsala : SALA_ERR.rede); } }, 15000);
+  salaLog('servidor ' + cli.kind + ' conectado');
+  if (host) { salaLog('sala aberta, esperando o amigo'); salaSay('wait'); }
+  else { salaLog('chamando quem criou a sala'); pub({ oi: 1 }); setTimeout(() => { if (sala2.peer === link && !foe) pub({ oi: 1 }); }, 3000); }
 }
 function salaRoom(conn, me, foe, host) { // imita a sala do Claude só no que o jogo usa: presence, peers, onPeers, join, leave
   const rooms = {}, pend = {}, send = m => { try { conn.send(m); } catch {} };
@@ -3412,7 +3463,8 @@ $('#b-pvp').onclick = () => { if (pvp.active) return; pvpRender(); $('#d-pvp').s
 const TICK = 1 / 30, TPT = 2, DUEL_CMDS = ['place', 'upgrade', 'sell', 'buyItem', 'sellItem', 'pickTalent', 'cast', 'orderAt', 'attackMove', 'callWave'], SIM0 = {}; // 2 passos por turno = 67 ms
 let duel = { on: false, wait: false };
 const duelSend = m => { try { sala2.conn?.send({ duel: m }); } catch {} };
-function duelReset() { duel = { on: false, wait: false, host: !!sala2.host, foeHero: null, guest: null, go: null, rtt: Infinity, t0: 0, delay: 4, tick: 0, acc: 0, sent: -1, got: -1, pend: [], mine: {}, theirs: {}, hash: {}, foeHash: {}, hashOut: null, stall: 0, bad: false }; }
+const duelSendFast = m => { try { (sala2.conn?.fast || sala2.conn?.send)?.({ duel: m }); } catch {} }; // turnos: canal sem fila quando há ligação direta
+function duelReset() { duel = { on: false, wait: false, host: !!sala2.host, foeHero: null, guest: null, go: null, rtt: Infinity, t0: 0, delay: 4, tick: 0, acc: 0, sent: -1, got: -1, foeAck: -1, lastPkt: 0, pend: [], mine: {}, theirs: {}, hash: {}, foeHash: {}, hashOut: null, stall: 0, bad: false }; }
 function duelStart() { // os dois chegam aqui ao fim da contagem; a partida só anda depois da largada de quem criou a sala
   pvp.starting = 0; pvp.active = true; duel.wait = true; duel.t0 = performance.now();
   showOverlay(`<h2>Partida online</h2><div class="rule"></div><p>Ligando os dois lados…</p>`);
@@ -3475,7 +3527,11 @@ function duelStep(dt) { // anda a partida em passos fixos; cada turno só roda q
     if (duel.tick % TPT === 0) {
       const T = duel.tick / TPT;
       while (duel.sent < T + duel.delay) { const s = ++duel.sent; if (duel.pend.length) { duel.mine[s] = duel.pend; duel.pend = []; } duelPacket(s); }
-      if (duel.got < T) { duel.stall += dt; duel.acc = Math.min(duel.acc, TICK); return; }
+      if (duel.got < T) { // falta o outro lado: reenvia o último pacote de vez em quando (pode ter se perdido) e espera
+        duel.stall += dt; duel.acc = Math.min(duel.acc, TICK);
+        if (performance.now() - duel.lastPkt > 100) duelPacket(duel.sent);
+        return;
+      }
       const mine = duel.mine[T] || [], theirs = duel.theirs[T] || [];
       for (const c of duel.host ? mine : theirs) duelExec(c, duel.M.b); // sempre azul primeiro, nos dois computadores
       for (const c of duel.host ? theirs : mine) duelExec(c, duel.M.r);
@@ -3485,9 +3541,9 @@ function duelStep(dt) { // anda a partida em passos fixos; cada turno só roda q
     SIM.stepDuel(duel.M, TICK); duel.tick++; duel.acc -= TICK; duel.stall = 0;
   }
 }
-function duelPacket(s) { // cada pacote repete os comandos dos últimos 4 s: se um se perder no caminho, o seguinte cobre
-  const c = {}; for (let t = Math.max(0, s - 60); t <= s; t++) if (duel.mine[t]) c[t] = duel.mine[t];
-  const m = { t: s, c }; if (duel.hashOut) { m.h = duel.hashOut; duel.hashOut = null; } duelSend(m);
+function duelPacket(s) { // cada pacote repete os comandos que o outro lado ainda não confirmou (no máximo 4 s): se um se perder, o seguinte cobre
+  const f = Math.max(0, duel.foeAck + 1, s - 59), c = {}; for (let t = f; t <= s; t++) if (duel.mine[t]) c[t] = duel.mine[t];
+  const m = { t: s, f, a: duel.got, c }; if (duel.hashOut) { m.h = duel.hashOut; duel.hashOut = null; } duelSendFast(m); duel.lastPkt = performance.now();
 }
 function duelRecv(m) { // recado do outro lado: dado a conferir, nunca ordem
   if (!m || typeof m !== 'object' || !duel.pend) return;
@@ -3496,9 +3552,13 @@ function duelRecv(m) { // recado do outro lado: dado a conferir, nunca ordem
   if (typeof m.pong === 'number') { const r = performance.now() - m.pong; if (r >= 0 && r < 60000) { duel.rtt = Math.min(duel.rtt, r); duel.ping = duel.ping == null ? r : duel.ping * .7 + r * .3; duel.pingLast = r; } duelGo(); }
   if (m.go && !duel.host) { duel.go = m.go; if (duel.wait) duelBegin(m.go); }
   if (Number.isInteger(m.t) && m.c && typeof m.c === 'object') {
-    if (m.t > duel.got + 80) return duelBad('a ligação perdeu comandos demais');
-    for (const [t, cs] of Object.entries(m.c)) { const T = +t; if (Number.isInteger(T) && T > duel.got && T <= m.t && Array.isArray(cs) && cs.length <= 12) duel.theirs[T] = cs; }
-    duel.got = Math.max(duel.got, m.t);
+    if (Number.isInteger(m.a)) duel.foeAck = Math.max(duel.foeAck, Math.min(m.a, duel.sent)); // até onde o outro lado já recebeu os meus
+    const f = Number.isInteger(m.f) ? m.f : 0; // o pacote cobre os turnos f..t; chegando fora de ordem, um velho não acrescenta nada
+    if (m.t > duel.got) {
+      if (f > duel.got + 1) return duelBad('a ligação perdeu comandos demais');
+      for (const [t, cs] of Object.entries(m.c)) { const T = +t; if (Number.isInteger(T) && T > duel.got && T <= m.t && Array.isArray(cs) && cs.length <= 12) duel.theirs[T] = cs; }
+      duel.got = m.t;
+    }
     if (Array.isArray(m.h) && Number.isInteger(m.h[0])) { duel.foeHash[m.h[0]] = m.h[1]; duelCompare(m.h[0]); }
   }
 }

@@ -1,0 +1,18 @@
+# Servidor de salas do MOBA Defender. Publicar: npm install && npx wrangler deploy
+name = "moba-salas"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "SALAS"
+class_name = "Sala"
+
+# new_sqlite_classes: o tipo de Durable Object que o plano grátis aceita
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Sala"]
+
+[vars]
+# Só páginas destes endereços podem abrir salas (separe por vírgula). Vazio libera qualquer origem.
+ORIGENS = "https://rafaelmeirellesj.github.io,https://jpschwab.github.io,http://localhost:8000,http://127.0.0.1:8000"
