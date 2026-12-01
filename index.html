@@ -58,6 +58,7 @@ body.duel #b-wave { display: none !important; } /* no duelo as rodadas têm hora
 #cv.alvo { cursor: crosshair; } #cv.amove { cursor: cell; }
 .bonus { font-weight: 600; } .bonus.hill { color: #ffd27a; } .bonus.altar { color: #cfa3ff; }
 .opts { position: relative; }
+.hud:has(.opts[open]) { clip-path: none; z-index: 70; } /* o recorte das bordas da barra escondia o menu aberto e o clique caía no mapa */
 .opts > summary { list-style: none; cursor: pointer; padding: 6px 12px; border: 1px solid #2c5068; border-radius: 6px; background: rgba(16,34,48,.9); color: #cfe3f0; font: 600 13px Rubik, sans-serif; user-select: none; }
 .opts > summary::-webkit-details-marker { display: none; }
 .opts[open] > summary { border-color: var(--line-gold, #c8a45a); }
@@ -1879,7 +1880,7 @@ function cobble() {
 const BG_S = 1.5; // resolução do cenário pré-desenhado (px por unidade do mundo)
 const MAP_ART = {};
 const MAP_KEYS = ['grama', 'estrada', 'base0', 'base1', 'base2', 'forte0', 'forte1',
-  ...[...Array(8)].map((_, i) => 'arvore' + i), ...[...Array(12)].map((_, i) => 'deco' + i), ...[...Array(8)].map((_, i) => 'ruina' + i)];
+  ...[...Array(8)].map((_, i) => 'arvore' + i), ...[...Array(12)].map((_, i) => 'deco' + i), ...[...Array(8)].map((_, i) => 'ruina' + i), 'portao0', 'portao1'];
 const mapReady = Promise.all(MAP_KEYS.map(k => new Promise(res => {
   const img = new Image(); img.onload = () => { MAP_ART[k] = img; res(); }; img.onerror = () => res();
   img.src = 'arte/mapa/' + k + (k === 'grama' || k === 'estrada' ? '.jpg' : '.png');
@@ -2262,16 +2263,12 @@ function heroBar(c, h, size) { // barra de vida e nível, estilo MOBA
 }
 
 /* ---------- elementos vivos do mapa ---------- */
-function drawGate(c, t, mine) { // portão do duelo: arco de pedra; caído, vira ruína
-  const col = mine ? '79,179,232' : '216,87,77', up = t.hp > 0;
-  c.save(); c.translate(t.x, t.y);
-  c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(0, 4, 40, 13, 0, 0, Math.PI * 2); c.fill();
-  if (!up) { c.fillStyle = '#5b5550'; for (const [x, y, r] of [[-22, 0, 9], [-6, 4, 7], [10, -1, 10], [24, 3, 7]]) { c.beginPath(); c.arc(x, y - 4, r, 0, Math.PI * 2); c.fill(); } c.restore(); return; }
-  c.fillStyle = '#7d756c'; c.fillRect(-34, -58, 16, 58); c.fillRect(18, -58, 16, 58);
-  c.fillStyle = '#958c80'; c.beginPath(); c.moveTo(-38, -56); c.lineTo(38, -56); c.lineTo(34, -70); c.lineTo(-34, -70); c.closePath(); c.fill();
-  c.fillStyle = `rgba(${col},.85)`; c.fillRect(-18, -50, 36, 50); c.strokeStyle = 'rgba(30,24,20,.8)'; c.lineWidth = 2; for (let x = -12; x <= 12; x += 8) { c.beginPath(); c.moveTo(x, -50); c.lineTo(x, 0); c.stroke(); }
-  const f = t.hp / t.maxHp, w = 64; c.fillStyle = 'rgba(5,5,5,.85)'; c.fillRect(-w / 2 - 1, -84, w + 2, 7); c.fillStyle = mine ? '#4fb3e8' : '#e0503c'; c.fillRect(-w / 2, -83, w * f, 5);
-  c.restore();
+function drawGate(c, t, mine) { // portão do duelo: arte pintada; caído, vira ruína. O do adversário leva o tom das torres inimigas
+  const up = t.hp > 0, im = MAP_ART[up ? 'portao0' : 'portao1'], S = 118, col = mine ? '79,179,232' : '216,87,77', top = t.y - S * .88;
+  c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(${col},${up ? .5 + .15 * Math.sin(time * 2.5) : .18})`; c.lineWidth = 3; c.beginPath(); c.ellipse(t.x, t.y + 2, 48, 19, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+  if (im) { if (!mine) sprTint = 'foe'; c.drawImage(sprTint ? tintOf(im) : im, t.x - S / 2, top, S, S); sprTint = null; }
+  if (!up) return;
+  const f = t.hp / t.maxHp, w = 64, y = top + 6; c.fillStyle = 'rgba(5,5,5,.85)'; c.fillRect(t.x - w / 2 - 1, y - 1, w + 2, 7); c.fillStyle = mine ? '#4fb3e8' : '#e0503c'; c.fillRect(t.x - w / 2, y, w * f, 5);
 }
 function drawPortal(c) {
   const { x, y } = SPAWN, im = MAP_ART.forte0;
@@ -3340,7 +3337,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v55'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v56'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).
