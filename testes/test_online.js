@@ -3,13 +3,15 @@
 //   cd servidor && npm install && npm run dev        (servidor de salas em http://localhost:8787)
 //   python -m http.server 8000                       (na pasta do projeto, em outro terminal)
 //   node testes/test_online.js                       (tem que terminar com "online ok")
+// Contra o servidor publicado: SALAS=https://moba-salas.rafael-mj.workers.dev node testes/test_online.js
 const { chromium } = require('playwright');
 const JOGO = process.env.JOGO || 'http://localhost:8000/index.html', SALAS = process.env.SALAS || 'http://localhost:8787';
 const URL_JOGO = JOGO + '?salas=' + encodeURIComponent(SALAS);
+const PROXY = process.env.PROXY; // para testar o servidor publicado por trás de um proxy: PROXY=http://host:porta
 const assert = (c, m) => { if (!c) { console.error('FALHOU:', m); process.exit(1); } console.log('ok -', m); };
 
 async function jogador(browser, semDireta) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: !!PROXY });
   const page = await ctx.newPage();
   if (semDireta) await page.addInitScript(() => { delete window.RTCPeerConnection; }); // rede que não deixa ligação direta: tudo pelo servidor
   page.on('pageerror', e => console.error('erro na página:', e.message));
@@ -55,7 +57,7 @@ async function partida(browser, semDireta, perda = 0) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(PROXY ? { proxy: { server: PROXY, bypass: 'localhost,127.0.0.1' } } : {});
   console.log('--- com ligação direta'); await partida(browser, false);
   console.log('--- ligação direta perdendo 25% dos pacotes de turno'); await partida(browser, false, 0.25);
   console.log('--- sem ligação direta (rede restrita)'); await partida(browser, true);

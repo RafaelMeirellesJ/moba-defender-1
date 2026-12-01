@@ -381,6 +381,8 @@ body.ov .hud, body.ov .dock, body.ov .pvpbar { visibility: hidden; }
 <dialog id="d-cfg" aria-labelledby="cfg-h"><h3 id="cfg-h">Configurações</h3>
   <h4>Mouse</h4>
   <label class="cfgchk"><input type="checkbox" id="cfg-left"> Clique esquerdo no chão move o campeão <small>(desligado: só o botão direito move, como no LoL)</small></label>
+  <label class="cfgchk"><input type="checkbox" id="cfg-follow"> Câmera segue o campeão <small>(liga e desliga também pela tecla, padrão Y; arrastar o mapa solta a câmera só enquanto você arrasta)</small></label>
+  <label class="cfgchk"><input type="checkbox" id="cfg-edge"> Mouse na borda da tela move a câmera</label>
   <label class="cfgchk"><input type="checkbox" id="cfg-quick"> Mira rápida <small>(a tecla da habilidade lança direto onde está o mouse, sem o segundo clique)</small></label>
   <h4>Teclas <small>clique numa ação e aperte a tecla nova</small></h4>
   <div class="cfgkeys" id="cfg-keys"></div>
@@ -2919,6 +2921,11 @@ function screenAt(ev) { const r = cv.getBoundingClientRect(); return { sx: (ev.c
 function worldAt(ev) { const { sx, sy } = screenAt(ev), o = projO(sx, sy); return { x: o.ox / cam.z + cam.x, y: o.oy / cam.z + cam.y }; }
 const sockAt = p => SOCKETS.find(S => Math.hypot(p.x - S.x, p.y - S.y) < 30);
 const ptrs = new Map(); let drag = null, pinch = null;
+// câmera: seguir o campeão (opção, tecla Y) e andar quando o mouse encosta na borda da tela (opção, ligada)
+let follow = store.get('follow', false), edgeScroll = store.get('edge', true), mouseX = -1, mouseY = -1, mouseIn = false; const EDGE = 8;
+function setFollow(on, quiet) { follow = on; store.set('follow', on); if (!quiet) fx.push({ k: 'banner', txt: on ? 'Câmera seguindo o campeão' : 'Câmera solta', sub: `Tecla ${keyName(KEYS.follow)} ou Opções > Configurações`, life: 1.4, max: 1.4 }); if ($('#cfg-follow')) $('#cfg-follow').checked = on; }
+addEventListener('mousemove', ev => { mouseX = ev.clientX; mouseY = ev.clientY; mouseIn = true; });
+document.documentElement.addEventListener('mouseleave', () => { mouseIn = false; }); addEventListener('blur', () => { mouseIn = false; });
 cv.addEventListener('pointerdown', ev => {
   const p = screenAt(ev); ptrs.set(ev.pointerId, p);
   if (ptrs.size === 1) drag = { ...p, w: worldAt(ev), moved: false, btn: ev.button }; // o ponto agarrado acompanha o dedo
@@ -3065,7 +3072,7 @@ soundLabel();
 // teclas: cada ação tem uma tecla, que o jogador troca em Configurações (fica guardada neste navegador)
 const KEY_DEF = { q: ['Habilidade Q', 'q'], w: ['Habilidade W', 'w'], r: ['Habilidade R', 'r'], amove: ['Atacar andando', 'a'], shop: ['Abrir a loja', 'b'], buy: ['Comprar a peça sugerida', 'g'],
   talent: ['Escolher talento', 't'], upgrade: ['Melhorar torre', 'u'], sell: ['Vender torre', 's'], wave: ['Próxima rodada', 'n'], pause: ['Pausar', ' '], speed: ['Velocidade', 'f'],
-  center: ['Centralizar no campeão', 'c'], mini: ['Minimapa', 'm'], ...Object.fromEntries(ORDER.map((t, i) => ['t' + (i + 1), ['Torre: ' + TOWERS[t].name, String(i + 1)]])) };
+  center: ['Centralizar no campeão', 'c'], follow: ['Câmera segue o campeão', 'y'], mini: ['Minimapa', 'm'], ...Object.fromEntries(ORDER.map((t, i) => ['t' + (i + 1), ['Torre: ' + TOWERS[t].name, String(i + 1)]])) };
 const KEY_FIXED = new Set(['escape', 'enter', 'tab', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 let KEYS = {};
 function keysLoad() { const saved = store.get('keys', {}) || {}; KEYS = {}; for (const [a, [, d]] of Object.entries(KEY_DEF)) KEYS[a] = typeof saved[a] === 'string' && saved[a] && !KEY_FIXED.has(saved[a]) ? saved[a] : d; }
@@ -3078,11 +3085,11 @@ function keysShow() { // os rótulos de tecla espalhados pela tela acompanham a 
   const sk = $('#b-shopi kbd'); if (sk) sk.textContent = keyName(KEYS.shop); const tk = $('#b-talent kbd'); if (tk) tk.textContent = keyName(KEYS.talent);
   const P = document.querySelectorAll('p.keys');
   if (P[0]) P[0].innerHTML = `${kb('q')} ${kb('w')} ${kb('r')} habilidades (as de área pedem um clique no mapa). Passe o mouse num ícone para ler o que ele faz. ${leftMove ? 'Clique no chão' : 'Botão direito no chão'} para mover o campeão; parado, ele ataca sozinho. ${kb('amove')} + clique: anda atacando o que aparecer.`;
-  if (P[1]) P[1].innerHTML = `${kb('t1')}–${kb('t5')} torres · ${kb('upgrade')} melhorar (e consertar) · ${kb('sell')} vender · ${kb('wave')} próxima rodada · ${kb('speed')} velocidade · ${kb('pause')} pausa · <kbd>Esc</kbd> cancela · botão direito move o campeão · arraste para mover o mapa, roda do mouse ou pinça para zoom · ${kb('center')} centraliza no campeão · ${kb('mini')} minimapa · ${kb('shop')} loja · ${kb('talent')} talento`;
+  if (P[1]) P[1].innerHTML = `${kb('t1')}–${kb('t5')} torres · ${kb('upgrade')} melhorar (e consertar) · ${kb('sell')} vender · ${kb('wave')} próxima rodada · ${kb('speed')} velocidade · ${kb('pause')} pausa · <kbd>Esc</kbd> cancela · botão direito move o campeão · arraste para mover o mapa, roda do mouse ou pinça para zoom · ${kb('center')} centraliza no campeão · ${kb('follow')} câmera segue o campeão · ${kb('mini')} minimapa · ${kb('shop')} loja · ${kb('talent')} talento`;
 }
 let leftMove = store.get('leftMove', true), keyWait = null;
 function cfgRender() {
-  $('#cfg-left').checked = leftMove; $('#cfg-quick').checked = quick;
+  $('#cfg-left').checked = leftMove; $('#cfg-quick').checked = quick; $('#cfg-follow').checked = follow; $('#cfg-edge').checked = edgeScroll;
   $('#cfg-keys').innerHTML = Object.entries(KEY_DEF).map(([a, [name]]) => `<button data-key="${a}" class="${keyWait === a ? 'wait' : ''}"><span>${esc(name)}</span>${keyWait === a ? '<kbd>aperte…</kbd>' : kb(a)}</button>`).join('');
   $('#cfg-keys').querySelectorAll('[data-key]').forEach(b => b.onclick = () => { keyWait = keyWait === b.dataset.key ? null : b.dataset.key; cfgRender(); });
 }
@@ -3096,7 +3103,9 @@ $('#b-cfg').onclick = () => { $('#opts').open = false; keyWait = null; cfgRender
 $('#d-cfg').addEventListener('close', () => { keyWait = null; });
 $('#cfg-left').onchange = e => { leftMove = e.target.checked; store.set('leftMove', leftMove); keysShow(); };
 $('#cfg-quick').onchange = e => { quick = e.target.checked; store.set('quick', quick); };
-$('#cfg-reset').onclick = () => { store.set('keys', {}); keysLoad(); leftMove = true; store.set('leftMove', true); quick = false; store.set('quick', false); keysShow(); cfgRender(); };
+$('#cfg-follow').onchange = e => setFollow(e.target.checked);
+$('#cfg-edge').onchange = e => { edgeScroll = e.target.checked; store.set('edge', edgeScroll); };
+$('#cfg-reset').onclick = () => { store.set('keys', {}); keysLoad(); leftMove = true; store.set('leftMove', true); quick = false; store.set('quick', false); setFollow(false, true); edgeScroll = true; store.set('edge', true); keysShow(); cfgRender(); };
 document.addEventListener('keydown', ev => {
   if (document.querySelector('dialog[open]') || /^(input|textarea|select)$/i.test(ev.target.tagName || '')) return; // digitando um nome ou com uma janela aberta, as teclas não comandam o jogo
   if (!overlay.hidden) { if (ev.key === 'Enter') overlay.querySelector('button.primary')?.click(); return; }
@@ -3117,6 +3126,7 @@ document.addEventListener('keydown', ev => {
   else if (a === 'sell' && selected) { SIM.sell(g, selected); selected = null; refresh(); }
   else if (k.startsWith('arrow')) { ev.preventDefault(); held.add(k); }
   else if (a === 'center') centerOn(g.hero.x, g.hero.y);
+  else if (a === 'follow') setFollow(!follow);
   else if (a === 'mini') showMini = !showMini;
 });
 const held = new Set(); // setas seguradas movem a câmera
@@ -3337,11 +3347,11 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v56'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v57'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).
-const SALA_SERVIDOR = ''; // endereço que o `npx wrangler deploy` mostrar (https://moba-salas.SEU-NOME.workers.dev); vazio = só o MQTT público
+const SALA_SERVIDOR = 'https://moba-salas.rafael-mj.workers.dev'; // servidor de salas (servidor/, publicado na Cloudflare); vazio = só o MQTT público
 const SALA_URL = (() => { // ?salas=http://localhost:8787 troca o servidor, só para testar no próprio computador
   try { const q = new URLSearchParams(location.search).get('salas'); if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return q; } catch {}
   return SALA_SERVIDOR;
@@ -3660,7 +3670,9 @@ function frame(now) {
     shake = Math.max(0, shake - dt * 2); coreHit = Math.max(0, coreHit - dt * 1.6);
   } else if (!overlay.hidden) time += dt * .3;
   else if (tutPause) time += dt; // pausado pela dica: a plataforma indicada continua piscando
-  if (held.size) { const v = wcv.width / cam.z * .7 * dt; cam.x += (held.has('arrowright') - held.has('arrowleft')) * v; cam.y += (held.has('arrowdown') - held.has('arrowup')) * v; clampCam(); }
+  const ex = edgeScroll && mouseIn && !drag && overlay.hidden && modal.hidden && !document.querySelector('dialog[open]') ? (mouseX >= innerWidth - EDGE) - (mouseX <= EDGE) : 0, ey = edgeScroll && mouseIn && !drag && overlay.hidden && modal.hidden && !document.querySelector('dialog[open]') ? (mouseY >= innerHeight - EDGE) - (mouseY <= EDGE) : 0;
+  if (held.size || ex || ey) { const v = wcv.width / cam.z * .7 * dt; cam.x += ((held.has('arrowright') - held.has('arrowleft')) || ex) * v; cam.y += ((held.has('arrowdown') - held.has('arrowup')) || ey) * v; clampCam(); }
+  else if (follow && g && !g.hero.dead && !drag?.moved) { const px = cam.x, py = cam.y, k = Math.min(1, dt * 7); centerOn(g.hero.x, g.hero.y); cam.x = px + (cam.x - px) * k; cam.y = py + (cam.y - py) * k; } // segue o campeão sem tranco
   hoverUpdate(); drain(); draw(); hudUpdate(); heroExtras(); refresh(); drawPortrait(); pvpTick(); sugUpdate(); tutTick();
   requestAnimationFrame(frame);
 }
