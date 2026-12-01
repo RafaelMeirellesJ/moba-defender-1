@@ -981,6 +981,7 @@ const SIM = (() => {
 
   // chamar a rodada antes da hora rende ouro: 1 por segundo poupado, com teto
   const earlyBonus = g => g.state === 'play' && g.wave > 0 ? Math.min(Math.round(g.countdown), 15 + g.wave * 2) : 0;
+  const BREAK = { t: 6, max: 40 }; // intervalo entre rodadas: 6 s depois de limpar o campo; no máximo 40 s depois do último a sair (para não travar)
   function callWave(g) {
     if (g.wave >= g.maxWave || g.state === 'won' || g.state === 'lost') return 0;
     const bonus = earlyBonus(g) + (g.wave > 0 ? g.sendIncome : 0); g.gold += bonus; g.state = 'play'; g.wave++;
@@ -993,7 +994,7 @@ const SIM = (() => {
       cursor[lane] = at + 1.2;
     }
     g.queue.sort((a, b) => a.at - b.at);
-    g.countdown = Math.max(...Object.values(cursor)) - g.t + 12;
+    g.countdown = Math.max(...Object.values(cursor)) - g.t + BREAK.max; g.brk = false; // a próxima espera o campo limpar (com teto), e aí vem o intervalo
     g.events.push({ k: 'wave', n: g.wave, bonus, lanes: roundLanes(g.wave), named: groups.filter(([k]) => ENEMIES[k].boss || ENEMIES[k].champ).map(([k]) => ENEMIES[k].name) });
     return bonus;
   }
@@ -1495,7 +1496,12 @@ const SIM = (() => {
     stepHero(g, dt);
     if (g.state !== 'play') return;
     g.t += dt;
-    if (g.wave < g.maxWave) { g.countdown -= dt; if (g.countdown <= 0) callWave(g); }
+    if (g.wave < g.maxWave) {
+      if (g.wave > 0 && !g.brk && !g.queue.length && !g.enemies.some(e => e.hp > 0 && !(g.arena && ENEMIES[e.type].invader === g.arena.hero))) { // campo limpo: começa o intervalo
+        g.brk = true; g.countdown = Math.min(g.countdown, BREAK.t); g.events.push({ k: 'break', t: Math.ceil(g.countdown) });
+      }
+      g.countdown -= dt; if (g.countdown <= 0) callWave(g);
+    }
     while (g.queue.length && g.queue[0].at <= g.t) { const q = g.queue.shift(); spawn(g, q.type, q.wave, q.lane, 0, q.lvl); }
 
     for (const e of g.enemies) {
@@ -2680,6 +2686,7 @@ function drain() {
         const sub = names.length ? `${names.join(' e ')} ${names.length > 1 ? 'vêm junto' : 'vem junto'}` : route;
         fx.push({ k: 'banner', txt: `Rodada ${ev.n}`, sub: sub + (ev.bonus ? ` · +${ev.bonus} de ouro por adiantar` : ''), warn: names.length > 0, life: 2.6, max: 2.6 });
         break; }
+      case 'break': fx.push({ k: 'banner', txt: 'Intervalo', sub: `Próxima rodada em ${ev.t} s. Hora de comprar, construir e curar.`, life: 2.2, max: 2.2 }); break;
       case 'won': case 'lost': endGame(); break;
     }
   }
@@ -3192,7 +3199,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v46'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v47'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
