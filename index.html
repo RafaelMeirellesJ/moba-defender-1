@@ -3511,7 +3511,7 @@ function tutTick() {
 }
 function tutMark(c) { // a plataforma livre mais perto do cristal pisca enquanto a primeira dica estiver na tela
   if (tut.shown < 0 || !TUT[tut.shown]?.mark) return;
-  let best = null, bd = Infinity; for (const S of SOCKETS) { if (SIM.towerAt(g, S.id)) continue; const d = Math.hypot(S.x - BASE.x, S.y - BASE.y); if (d > 260 && S.x > 280 && d < bd) { bd = d; best = S; } // longe da barra de torres, que cobre a beira esquerda }
+  let best = null, bd = Infinity; for (const S of SOCKETS) { if (SIM.towerAt(g, S.id)) continue; const d = Math.hypot(S.x - BASE.x, S.y - BASE.y); if (d > 260 && S.x > 280 && d < bd) { bd = d; best = S; } /* longe da barra de torres, que cobre a beira esquerda */ }
   if (!best) return; const k = .5 + .5 * Math.sin(time * 5);
   c.save(); c.strokeStyle = `rgba(240,213,140,${.55 + .4 * k})`; c.lineWidth = 4; c.beginPath(); c.ellipse(best.x, best.y + 4, 44 + 6 * k, 19 + 3 * k, 0, 0, Math.PI * 2); c.stroke(); c.restore();
 }
