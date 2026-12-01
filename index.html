@@ -3103,6 +3103,7 @@ $('#cfg-reset').onclick = () => { store.set('keys', {}); keysLoad(); leftMove = 
 document.addEventListener('keydown', ev => {
   if (document.querySelector('dialog[open]') || /^(input|textarea|select)$/i.test(ev.target.tagName || '')) return; // digitando um nome ou com uma janela aberta, as teclas não comandam o jogo
   if (!overlay.hidden) { if (ev.key === 'Enter') overlay.querySelector('button.primary')?.click(); return; }
+  if (tutPause && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); return $('#tut-ok').click(); } // Enter ou espaço: continuar depois de ler
   const k = ev.key.toLowerCase(), a = keyAct(k);
   if (!modal.hidden) { if (a === 'buy' && $('#m-sug')) return buySuggested(true); if (k === 'escape' || a === 'shop' || a === 'talent') closeModal(); return; }
   if (a === 'shop') return openShop();
@@ -3339,7 +3340,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v54'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v55'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).
@@ -3623,18 +3624,20 @@ const TUT = [
   { txt: 'Os bichos da mata (javali, lobo, cervo, sapo) dão ouro e um bônus permanente. Clique num deles e o campeão vai caçar.', done: () => g.hero.perks.length > 0, when: () => g.wave >= 2, secs: 16 },
   { txt: 'Quando aparecer "Novo talento", aperte T e escolha. Pronto, você já sabe o básico. Boa partida!', done: () => false, when: () => g.wave >= 3, secs: 12 },
 ];
-const tut = { i: 0, at: 0, moved: false, shown: -1 };
+const tut = { i: 0, at: 0, moved: false, shown: -1 }; let tutPause = false; // cada dica nova pausa a partida até a pessoa clicar em Continuar
 function tutOn() { return !store.get('tutDone', false) && !duel.on && !pvp.active && g && g.state === 'play' && overlay.hidden && modal.hidden; }
-function tutEnd() { store.set('tutDone', true); $('#tut').hidden = true; tut.shown = -1; }
+function tutEnd() { store.set('tutDone', true); $('#tut').hidden = true; tut.shown = -1; tutPause = false; }
 function tutTick() {
   const box = $('#tut');
-  if (!tutOn()) { box.hidden = true; tut.shown = -1; return; }
+  if (!tutOn()) { box.hidden = true; tut.shown = -1; tutPause = false; return; }
   while (tut.i < TUT.length && TUT[tut.i].done()) tut.i++; // o que o jogador já fez sozinho, pula
   if (tut.i >= TUT.length) return tutEnd();
   const T = TUT[tut.i];
-  if (T.when && !T.when()) { box.hidden = true; tut.shown = -1; return; }
-  if (tut.shown !== tut.i) { tut.shown = tut.i; tut.at = time; $('#tut-txt').textContent = T.txt; $('#tut-n').textContent = `${tut.i + 1} de ${TUT.length}`; box.hidden = false; sound.play('buy'); }
-  if (T.secs && time - tut.at > T.secs) tut.i++;
+  if (T.when && !T.when()) { box.hidden = true; tut.shown = -1; tutPause = false; return; }
+  if (tut.shown !== tut.i) { tut.shown = tut.i; tut.at = time; tutPause = true; $('#tut-txt').textContent = T.txt; box.hidden = false; sound.play('buy'); }
+  const ok = $('#tut-ok'), lbl = tutPause ? 'Continuar' : 'Entendi', n = `${tut.i + 1} de ${TUT.length}${tutPause ? ' · jogo pausado' : ''}`;
+  if (ok.textContent !== lbl) ok.textContent = lbl; if ($('#tut-n').textContent !== n) $('#tut-n').textContent = n;
+  if (!tutPause && T.secs && time - tut.at > T.secs) tut.i++;
 }
 function tutMark(c) { // a plataforma livre mais perto do cristal pisca enquanto a primeira dica estiver na tela
   if (tut.shown < 0 || !TUT[tut.shown]?.mark) return;
@@ -3642,7 +3645,7 @@ function tutMark(c) { // a plataforma livre mais perto do cristal pisca enquanto
   if (!best) return; const k = .5 + .5 * Math.sin(time * 5);
   c.save(); c.strokeStyle = `rgba(240,213,140,${.55 + .4 * k})`; c.lineWidth = 4; c.beginPath(); c.ellipse(best.x, best.y + 4, 44 + 6 * k, 19 + 3 * k, 0, 0, Math.PI * 2); c.stroke(); c.restore();
 }
-$('#tut-ok').onclick = () => { tut.i++; tut.shown = -1; };
+$('#tut-ok').onclick = () => { if (tutPause) { tutPause = false; tut.at = time; } else { tut.i++; tut.shown = -1; } }; // pausado: Continuar volta ao jogo e a dica fica na tela até ser feita
 $('#tut-skip').onclick = tutEnd;
 $('#b-tut').onclick = () => { store.set('tutDone', false); Object.assign(tut, { i: 0, shown: -1, moved: false }); $('#opts').open = false; };
 document.addEventListener('click', ev => { const o = $('#opts'); if (o.open && !o.contains(ev.target)) o.open = false; }); // o menu Opções fecha ao clicar fora
@@ -3651,7 +3654,7 @@ document.addEventListener('click', ev => { const o = $('#opts'); if (o.open && !
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  const running = !paused && overlay.hidden && (modal.hidden || pvp.active); fdt = running ? dt * speed * (hitStop > 0 ? .12 : 1) : 0; hitStop -= dt; // micro-pausa só no desenho
+  const running = !paused && !tutPause && overlay.hidden && (modal.hidden || pvp.active); fdt = running ? dt * speed * (hitStop > 0 ? .12 : 1) : 0; hitStop -= dt; // micro-pausa só no desenho
   if (running) {
     time += dt;
     if (duel.on) duelStep(dt); else { let rem = dt * speed; while (rem > 1e-6) { const h = Math.min(rem, 1 / 60); SIM.step(g, h); rem -= h; } }
@@ -3659,6 +3662,7 @@ function frame(now) {
     fx = fx.filter(f => f.life > 0); if (fx.length > 1500) fx.splice(0, fx.length - 1500);
     shake = Math.max(0, shake - dt * 2); coreHit = Math.max(0, coreHit - dt * 1.6);
   } else if (!overlay.hidden) time += dt * .3;
+  else if (tutPause) time += dt; // pausado pela dica: a plataforma indicada continua piscando
   if (held.size) { const v = wcv.width / cam.z * .7 * dt; cam.x += (held.has('arrowright') - held.has('arrowleft')) * v; cam.y += (held.has('arrowdown') - held.has('arrowup')) * v; clampCam(); }
   hoverUpdate(); drain(); draw(); hudUpdate(); heroExtras(); refresh(); drawPortrait(); pvpTick(); sugUpdate(); tutTick();
   requestAnimationFrame(frame);
