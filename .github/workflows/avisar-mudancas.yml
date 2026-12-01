@@ -1,0 +1,26 @@
+# A cada envio para a main, escreve no tópico "Diário de mudanças" quem mudou o quê.
+# Quem acompanha o tópico (o João e o Rafael) recebe o aviso por e-mail e no GitHub.
+name: Avisar mudanças
+on:
+  push:
+    branches: [main]
+permissions:
+  issues: write
+  contents: read
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo, title = 'Diário de mudanças';
+            const commits = context.payload.commits || [];
+            if (!commits.length) return;
+            const open = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: 'open', per_page: 100 });
+            let issue = open.find(i => i.title === title && !i.pull_request);
+            if (!issue) issue = (await github.rest.issues.create({ owner, repo, title, body: 'Cada envio para o jogo aparece aqui como comentário.' })).data;
+            const who = context.payload.pusher?.name || context.actor;
+            const lines = commits.map(c => `- ${c.message.split('\n')[0]} ([${c.id.slice(0, 7)}](${c.url}))`).join('\n');
+            await github.rest.issues.createComment({ owner, repo, issue_number: issue.number,
+              body: `**${who}** enviou ${commits.length} mudança(s):\n\n${lines}\n\nNo ar em cerca de 1 minuto: https://${owner}.github.io/${repo}/` });
