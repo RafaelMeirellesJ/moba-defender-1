@@ -602,14 +602,14 @@ const SIM = (() => {
       lv: l => ({ hp: 620 + 95 * (l - 1), dmg: 24 + 8 * (l - 1), range: 70, rate: 0.9 }),
       passive: { name: 'Inabalável', desc: 'Com menos de 40% de vida, recebe 25% menos dano.', lowDr: 0.25 },
       q: { name: 'Investida', kind: 'dash', range: 260, r: 90, dmg: [40, 18], stun: 1.2, cd: 10, desc: A => `Salta, causa ${A.dmg} e atordoa ${A.stun}s` },
-      w: { name: 'Muralha de Ferro', kind: 'buff', T: 6, dr: 0.35, regen: 30, cd: 18, desc: A => `−35% de dano recebido e cura 30/s por ${A.T}s` },
+      w: { name: 'Muralha de Ferro', kind: 'buff', T: 6, dr: 0.35, regen: 30, cd: 18, desc: A => `+54 de defesa (−35% de dano) e cura 30/s por ${A.T}s` },
       r: { name: 'Terremoto', kind: 'nova', r: 220, dmg: [120, 40], stun: 2.5, cd: 55, desc: A => `${A.dmg} de dano e atordoa ${A.stun}s` },
       blurb: 'Corpo a corpo e muito resistente. Segura campeões e atordoa grupos.' },
     torvald: { name: 'Torvald', title: 'o Muralha', role: 'Tanque', kind: 'phys', speed: 140, dr: 0.3, melee: true,
       lv: l => ({ hp: 680 + 100 * (l - 1), dmg: 20 + 7 * (l - 1), range: 70, rate: 1.0 }),
       passive: { name: 'Couraça de Granito', desc: 'Com menos de metade da vida, regenera 2% por segundo.', lowRegen: 0.02 },
       q: { name: 'Golpe de Escudo', kind: 'dash', range: 220, r: 85, dmg: [45, 18], stun: 1, knock: 80, cd: 11, desc: A => `Avança, causa ${A.dmg}, empurra para trás e atordoa` },
-      w: { name: 'Fortaleza', kind: 'buff', T: 6, dr: 0.35, regen: 25, repair: 0.2, rr: 240, cd: 18, desc: A => `−35% de dano recebido e conserta ${Math.round(A.repair * 100)}% das torres perto` },
+      w: { name: 'Fortaleza', kind: 'buff', T: 6, dr: 0.35, regen: 25, repair: 0.2, rr: 240, cd: 18, desc: A => `+54 de defesa (−35% de dano) e conserta ${Math.round(A.repair * 100)}% das torres perto` },
       r: { name: 'Bastião de Pedra', kind: 'zone', self: true, r: 210, T: 6, dps: [35, 12], slow: 0.6, cd: 60, desc: A => `Por ${A.T}s, inimigos em volta ficam 60% mais lentos e levam ${A.dps}/s` },
       blurb: 'Para a horda no lugar: empurra, atordoa e deixa tudo lento em volta.' },
     sylra: { name: 'Sylra', title: 'a Caçadora', role: 'Atiradora', kind: 'phys', speed: 165, pierce: 0.3, shot: 760,
@@ -664,7 +664,7 @@ const SIM = (() => {
       champ: { dmg: L1.dmg * 1.4, rate: L1.rate, range: D.melee ? 80 : L1.range }, tag: 'campeão adversário' };
   }
   const AIMED = A => ['blast', 'line', 'dash', 'meteor'].includes(A.kind) || (A.kind === 'zone' && !A.self); // precisa de um ponto no mapa
-  // m = modificadores: dmg/hp/range somam; dmgP/hpP/rate/ab/cd/speed/qP/qr/rcd são frações (qP e qr valem para a Q, rcd para a R); armor reduz dano recebido;
+  // m = modificadores: dmg/hp/range somam; dmgP/hpP/rate/ab/speed/qP/qr são frações (qP e qr valem para a Q); armor (defesa) e cd/rcd (aceleração) são frações que viram pontos (ver pts);
   // regen = vida/s; ls = cura sobre o dano causado; aura = +dano das torres perto do campeão; auraRate = +cadência delas; income = ouro/s; goldP = +ouro por abate;
   // crit = fração dos ataques que são críticos (×1,8); onhit = dano mágico extra por ataque; cleave = ataque atinge em volta; bossDmg = +dano em chefes e campeões; revive = renasce na hora
   // Itens em 4 níveis, como nos MOBAs: iniciais (começo de jogo), componentes, intermediários e lendários. Os de cima são montados com os de baixo:
@@ -678,17 +678,17 @@ const SIM = (() => {
     arco:       { name: 'Arco Ligeiro', tier: 1, cost: 300, desc: '+18% de velocidade de ataque', m: { rate: 0.18 } },
     varinha:    { name: 'Varinha Rúnica', tier: 1, cost: 300, desc: '+15% de efeito das habilidades', m: { ab: 0.15 } },
     gema:       { name: 'Gema Vital', tier: 1, cost: 300, desc: '+150 de vida', m: { hp: 150 } },
-    couro:      { name: 'Colete de Couro', tier: 1, cost: 300, desc: '−8% de dano recebido', m: { armor: 0.08 } },
+    couro:      { name: 'Colete de Couro', tier: 1, cost: 300, desc: '+9 de defesa', m: { armor: 0.08 } },
     botas:      { name: 'Botas Simples', tier: 1, cost: 250, desc: '+20% de velocidade de movimento', m: { speed: 0.2 } },
-    amuleto:    { name: 'Amuleto do Tempo', tier: 1, cost: 350, desc: 'Habilidades recarregam 10% mais rápido', m: { cd: 0.1 } },
+    amuleto:    { name: 'Amuleto do Tempo', tier: 1, cost: 350, desc: '+11 de aceleração (recarga 10% mais rápida)', m: { cd: 0.1 } },
     moeda:      { name: 'Moeda da Sorte', tier: 1, cost: 350, desc: '+0,5 de ouro por segundo durante as rodadas', m: { income: 0.5 } },
     lente:      { name: 'Lente de Caça', tier: 1, cost: 300, desc: '+30 de alcance', m: { range: 30 } },
     machado:    { name: 'Machado Brutal', tier: 2, from: ['espada', 'gema'], recipe: 300, desc: '+20 de dano e +200 de vida', m: { dmg: 20, hp: 200 } },
     arcoc:      { name: 'Arco Composto', tier: 2, from: ['arco', 'espada'], recipe: 250, desc: '+25% de velocidade de ataque e +12 de dano', m: { rate: 0.25, dmg: 12 } },
-    cajado:     { name: 'Cajado Rúnico', tier: 2, from: ['varinha', 'amuleto'], recipe: 300, desc: '+30% de efeito das habilidades e recarga 10% mais rápida', m: { ab: 0.3, cd: 0.1 } },
-    couraca:    { name: 'Couraça de Ferro', tier: 2, from: ['couro', 'gema'], recipe: 250, desc: '+250 de vida e −12% de dano recebido', m: { hp: 250, armor: 0.12 } },
+    cajado:     { name: 'Cajado Rúnico', tier: 2, from: ['varinha', 'amuleto'], recipe: 300, desc: '+30% de efeito das habilidades e +11 de aceleração', m: { ab: 0.3, cd: 0.1 } },
+    couraca:    { name: 'Couraça de Ferro', tier: 2, from: ['couro', 'gema'], recipe: 250, desc: '+250 de vida e +14 de defesa', m: { hp: 250, armor: 0.12 } },
     aladas:     { name: 'Botas Aladas', tier: 2, from: ['botas', 'arco'], recipe: 200, desc: '+35% de movimento e +12% de velocidade de ataque', m: { speed: 0.35, rate: 0.12 } },
-    grevas:     { name: 'Grevas de Ferro', tier: 2, from: ['botas', 'couro'], recipe: 200, desc: '+25% de movimento e −12% de dano recebido', m: { speed: 0.25, armor: 0.12 } },
+    grevas:     { name: 'Grevas de Ferro', tier: 2, from: ['botas', 'couro'], recipe: 200, desc: '+25% de movimento e +14 de defesa', m: { speed: 0.25, armor: 0.12 } },
     estandarte: { name: 'Estandarte de Guerra', tier: 2, from: ['moeda', 'gema'], recipe: 250, desc: '+100 de vida; torres a até 260 do campeão causam +12% de dano', m: { hp: 100, aura: 0.12 } },
     luneta:     { name: 'Luneta do Caçador', tier: 2, from: ['lente', 'espada'], recipe: 250, desc: '+50 de alcance e +10% de dano', m: { range: 50, dmgP: 0.1 } },
     coracao:    { name: 'Coração Verdejante', tier: 2, from: ['gema', 'gema'], recipe: 200, desc: '+320 de vida e regenera 10/s', m: { hp: 320, regen: 10 } },
@@ -697,10 +697,10 @@ const SIM = (() => {
     tempestade: { name: 'Arco Tempestuoso', tier: 3, from: ['arcoc', 'arco'], recipe: 700, desc: '+45% de velocidade de ataque e +15 de dano', unique: 'Faísca: cada ataque causa +20 de dano mágico.', m: { rate: 0.45, dmg: 15, onhit: 20 } },
     gume:       { name: 'Gume Fatal', tier: 3, from: ['arcoc', 'luneta'], recipe: 650, desc: '+25 de dano e +40 de alcance', unique: 'Golpe certeiro: 1 em cada 4 ataques é crítico (×1,8).', m: { dmg: 25, range: 40, crit: 0.25 } },
     gigantes:   { name: 'Caçador de Gigantes', tier: 3, from: ['luneta', 'machado'], recipe: 650, desc: '+25 de dano e +30 de alcance', unique: 'Mata-gigantes: +50% de dano em chefes e campeões.', m: { dmg: 25, range: 30, bossDmg: 0.5 } },
-    cetro:      { name: 'Cetro do Arquimago', tier: 3, from: ['cajado', 'varinha'], recipe: 800, desc: '+60% de efeito das habilidades e recarga 10% mais rápida', unique: 'Poder bruto: o maior aumento de habilidades do jogo.', m: { ab: 0.6, cd: 0.1 } },
-    grimorio:   { name: 'Grimório Eterno', tier: 3, from: ['cajado', 'amuleto'], recipe: 700, desc: '+30% de efeito das habilidades e recarga 25% mais rápida', unique: 'Eternidade: o R recarrega mais 25% mais rápido.', m: { ab: 0.3, cd: 0.25, rcd: 0.25 } },
-    titan:      { name: 'Égide do Titã', tier: 3, from: ['couraca', 'coracao'], recipe: 700, desc: '+600 de vida, −15% de dano recebido e regenera 15/s', unique: 'Muralha viva: o item com mais vida do jogo.', m: { hp: 600, armor: 0.15, regen: 15 } },
-    fenix:      { name: 'Pena da Fênix', tier: 3, from: ['couraca', 'amuleto'], recipe: 800, desc: '+300 de vida e −10% de dano recebido', unique: 'Renascer: ao cair, volta na hora com 40% da vida (1 vez a cada 120s).', m: { hp: 300, armor: 0.1, revive: 1 } },
+    cetro:      { name: 'Cetro do Arquimago', tier: 3, from: ['cajado', 'varinha'], recipe: 800, desc: '+60% de efeito das habilidades e +11 de aceleração', unique: 'Poder bruto: o maior aumento de habilidades do jogo.', m: { ab: 0.6, cd: 0.1 } },
+    grimorio:   { name: 'Grimório Eterno', tier: 3, from: ['cajado', 'amuleto'], recipe: 700, desc: '+30% de efeito das habilidades e +33 de aceleração', unique: 'Eternidade: +33 de aceleração a mais só para o R.', m: { ab: 0.3, cd: 0.25, rcd: 0.25 } },
+    titan:      { name: 'Égide do Titã', tier: 3, from: ['couraca', 'coracao'], recipe: 700, desc: '+600 de vida, +18 de defesa e regenera 15/s', unique: 'Muralha viva: o item com mais vida do jogo.', m: { hp: 600, armor: 0.15, regen: 15 } },
+    fenix:      { name: 'Pena da Fênix', tier: 3, from: ['couraca', 'amuleto'], recipe: 800, desc: '+300 de vida e +11 de defesa', unique: 'Renascer: ao cair, volta na hora com 40% da vida (1 vez a cada 120s).', m: { hp: 300, armor: 0.1, revive: 1 } },
     coroa:      { name: 'Coroa do General', tier: 3, from: ['estandarte', 'couraca'], recipe: 700, desc: '+200 de vida', unique: 'Comando: torres a até 260 do campeão causam +30% de dano e atiram 20% mais rápido.', m: { hp: 200, aura: 0.3, auraRate: 0.2 } },
     calice:     { name: 'Cálice Dourado', tier: 3, from: ['moeda', 'moeda'], recipe: 600, desc: '+2 de ouro por segundo nas rodadas', unique: 'Tesouro: +15% de ouro em todos os abates.', m: { income: 2, goldP: 0.15 } },
   };
@@ -766,27 +766,37 @@ const SIM = (() => {
     [{ id: 'forca', name: 'Força', desc: () => '+15% de dano', m: { dmgP: 0.15 } },
      { id: 'vigor', name: 'Vigor', desc: () => '+20% de vida', m: { hpP: 0.2 } },
      { id: 'agil', name: 'Agilidade', desc: () => '+20% de velocidade de ataque', m: { rate: 0.2 } }],
-    [{ id: 'foco', name: 'Foco', desc: () => 'Habilidades recarregam 20% mais rápido', m: { cd: 0.2 } },
+    [{ id: 'foco', name: 'Foco', desc: () => '+25 de aceleração (recarga 20% mais rápida)', m: { cd: 0.2 } },
      { id: 'arcano', name: 'Poder Arcano', desc: () => '+30% de dano e efeito das habilidades', m: { ab: 0.3 } },
      { id: 'passos', name: 'Passos Leves', desc: () => '+25% de velocidade de movimento e +30 de alcance', m: { speed: 0.25, range: 30 } }],
     [{ id: 'qmais', name: D => D.q.name + ' Suprema', desc: D => `${D.q.name}: +50% de dano e +30% de área`, m: { qP: 0.5, qr: 0.3 } },
-     { id: 'rmais', name: D => D.r.name + ' Veloz', desc: D => `${D.r.name} recarrega 35% mais rápido`, m: { rcd: 0.35 } },
+     { id: 'rmais', name: D => D.r.name + ' Veloz', desc: D => `+54 de aceleração só para ${D.r.name} (35% mais rápida)`, m: { rcd: 0.35 } },
      { id: 'comandante', name: 'Comandante', desc: () => 'Torres a até 260 do campeão causam +15% de dano', m: { aura: 0.15 } }],
     [{ id: 'sangue', name: 'Sede de Sangue', desc: () => 'Cura 15% do dano causado', m: { ls: 0.15 } },
-     { id: 'pedra', name: 'Pele de Pedra', desc: () => '−15% de dano recebido e regenera 8 por segundo', m: { armor: 0.15, regen: 8 } },
+     { id: 'pedra', name: 'Pele de Pedra', desc: () => '+18 de defesa e regenera 8 por segundo', m: { armor: 0.15, regen: 8 } },
      { id: 'saque', name: 'Saqueador', desc: () => '+25% de ouro em todos os abates', m: { goldP: 0.25 } }],
     [{ id: 'mestre', name: 'Mestre de Armas', desc: () => '+25% de dano e +15% de velocidade de ataque', m: { dmgP: 0.25, rate: 0.15 } },
      { id: 'eco', name: 'Eco Arcano', desc: D => `${D.q.name} e ${D.r.name}: +40% de efeito`, m: { ab: 0.4 } },
      { id: 'baluarte', name: 'Baluarte', desc: () => 'O Núcleo ganha +3 de vida máxima e se cura em 3 agora', m: { core: 3 } }],
     [{ id: 'lenda', name: 'Lenda', desc: () => '+30% de dano, de vida e de velocidade de ataque', m: { dmgP: 0.3, hpP: 0.3, rate: 0.3 } },
      { id: 'general', name: 'General', desc: () => 'Torres a até 260 do campeão causam +30% de dano', m: { aura: 0.3 } },
-     { id: 'avatar', name: 'Avatar', desc: () => 'Habilidades recarregam 35% mais rápido e têm +30% de efeito', m: { cd: 0.35, ab: 0.3 } }],
+     { id: 'avatar', name: 'Avatar', desc: () => '+54 de aceleração e +30% de efeito das habilidades', m: { cd: 0.35, ab: 0.3 } }],
   ];
   const TALENT_BY_ID = Object.fromEntries(TALENTS.flat().map(t => [t.id, t]));
   const talentTier = h => Math.min(TALENTS.length, Math.floor(h.lvl / 3));
   const talentPending = h => h.talents.length < talentTier(h);
+  // Defesa e aceleração em pontos, no formato dos MOBAs: dano × 100/(100+pontos) e recarga × 100/(100+pontos).
+  // Os números em % de itens, talentos e reforços viram pontos (8% → 9, 35% → 54): uma fonte sozinha vale o mesmo que antes;
+  // juntas, cada ponto sempre rende +1% de vida efetiva (ou de conjurações), sem teto e sem ponto desperdiçado.
+  const pts = r => 100 * r / (1 - Math.min(r, 0.95));
+  const cut = p => 100 / (100 + Math.max(0, p)); // fração do dano (ou da recarga) que sobra
+  // Armadura (contra físico) e resistência (contra mágico) dos campeões: crescem por nível e valem quando quem apanha é um campeão
+  // (o do outro time no duelo, ou o invasor na arena e no modo sozinho). Contra as ondas, o seu campeão usa só a defesa.
+  const HERO_DEF = { phys: { arm: 33, res: 11 }, magic: { arm: 11, res: 43 }, grow: 4 };
+  const heroDef = (id, lvl) => { const B = HERO_DEF[HEROES[id].kind], n = Math.max(0, (lvl || 1) - 1) * HERO_DEF.grow; return { arm: B.arm + n, res: B.res + n }; };
+  const AS_SOFT = 2.5, AS_MAX = 4; // velocidade de ataque: acima de 2,5× a base conta pela metade, no máximo 4×
   function heroMods(h) {
-    const M = {}, add = m => { for (const k in m) M[k] = (M[k] || 0) + m[k]; };
+    const M = {}, add = m => { for (const k in m) { M[k] = (M[k] || 0) + m[k]; if (k === 'armor' || k === 'cd' || k === 'rcd') M[k + 'Pts'] = (M[k + 'Pts'] || 0) + pts(m[k]); } };
     for (const id of h.items) add(ITEMS[id].m);
     for (const id of h.talents) add(TALENT_BY_ID[id].m);
     for (const m of h.perks) add(m);
@@ -798,24 +808,25 @@ const SIM = (() => {
     if (k === 'q') { if (A.r) A.r = Math.round(A.r * (1 + v('qr'))); if (A.w) A.w = Math.round(A.w * (1 + v('qr'))); }
     for (const f of ['repair', 'heal']) if (A[f]) A[f] = Math.min(1, A[f] * ab);
     if (A.kind === 'buff' || A.kind === 'tbuff') A.T = Math.round(A.T * ab);
-    A.cd = A0.cd * (1 - Math.min(0.6, v('cd'))) * (k === 'r' ? 1 - v('rcd') : 1);
+    A.cd = A0.cd * cut(v('cdPts') + (k === 'r' ? v('rcdPts') : 0)); // aceleração em pontos (o R soma também a dele)
     return A;
   }
   function heroStats(h) { // atributos do nível + itens + talentos + reforços ativos + passiva
     const D = HEROES[h.id], P = D.passive || {}, S = { ...D.lv(h.lvl) }, M = heroMods(h), v = k => M[k] || 0;
     S.hp = Math.round((S.hp + v('hp')) * (1 + v('hpP')) * (h.view ? 1.6 : 1)); // no duelo campeão aguenta mais: luta entre campeões sem morte instantânea (o do bot já tinha 1,6×)
     S.dmg = Math.round((S.dmg + v('dmg')) * (1 + v('dmgP')));
-    S.rate /= 1 + v('rate'); S.range += v('range');
+    const R0 = S.rate; S.rate /= 1 + v('rate'); S.range += v('range');
     for (const k of SLOTS) S[k] = abStats(h, k, M);
     S.speed = D.speed * 1.4 * (1 + v('speed')); // mapa grande: anda mais rápido
-    S.dr = (D.dr || 0) + v('armor'); S.regen = v('regen') + (P.regen || 0); S.ls = v('ls'); S.aura = v('aura'); S.income = v('income'); S.goldP = v('goldP');
+    S.def = pts(D.dr || 0) + v('armorPts'); S.defBase = S.def; S.regen = v('regen') + (P.regen || 0); S.ls = v('ls'); S.aura = v('aura'); S.income = v('income'); S.goldP = v('goldP');
     S.crit = Math.min(1, v('crit')); S.onhit = v('onhit'); S.cleave = v('cleave'); S.bossDmg = v('bossDmg'); S.revive = v('revive') > 0; S.auraRate = v('auraRate');
     const life = h.hp / S.hp;
-    if (P.lowDr && life < 0.4) S.dr += P.lowDr;
+    if (P.lowDr && life < 0.4) S.def += pts(P.lowDr);
     if (P.lowRegen && life < 0.5 && (!h.view || h.view.t - h.lastHit > 2)) S.regen += S.hp * P.lowRegen; // no duelo, só 2 s depois do último golpe recebido
     if (P.rage) S.rate /= 1 + P.rage * Math.max(0, 1 - life);
-    for (const b of h.buffs || []) { S.rate /= b.rateMul || 1; S.range += b.range || 0; S.dr += b.dr || 0; S.regen += b.regen || 0; S.ls += b.ls || 0; }
-    S.dr = Math.min(0.7, S.dr);
+    for (const b of h.buffs || []) { S.rate /= b.rateMul || 1; S.range += b.range || 0; S.def += pts(b.dr || 0); S.regen += b.regen || 0; S.ls += b.ls || 0; }
+    S.dr = 1 - cut(S.def); // fração do dano que a defesa tira
+    const mul = R0 / S.rate; if (mul > AS_SOFT) S.rate = R0 / Math.min(AS_MAX, AS_SOFT + (mul - AS_SOFT) / 2);
     return S;
   }
   const xpTo = l => 50 + l * 60;
@@ -1064,8 +1075,10 @@ const SIM = (() => {
       dmg *= 1 + towerBuff(g, src, 'dmg');
     }
     if (src === g.hero && g.bossDmg && (E.boss || E.champ)) dmg *= 1 + g.bossDmg;
-    const m = kind === 'phys' ? 1 - (E.armor || 0) * (1 - (pierce || 0)) : 1 - (E.resist || 0);
-    const real = dmg * (e.hero ? Math.max(0.5, m * (1 - (e.dr || 0))) : m), dealt = Math.min(e.hp, real); // nenhum campeão fica imune: pelo menos metade do golpe passa
+    let m;
+    if (E.invader) { const H = heroDef(E.invader, e.lvl); m = cut((kind === 'phys' ? H.arm * (1 - (pierce || 0)) : H.res) + (e.def || 0)); } // campeão: pontos por nível + defesa dos itens e reforços
+    else m = kind === 'phys' ? 1 - (E.armor || 0) * (1 - (pierce || 0)) : 1 - (E.resist || 0);
+    const real = dmg * m, dealt = Math.min(e.hp, real); // nenhum campeão fica imune: pelo menos metade do golpe passa
     e.hp -= real; if (src) src.dealt += dealt; if (e.hero) e.lastHit = g.t;
     if (src === g.hero && g.ls) src.hp = Math.min(heroStats(src).hp, src.hp + dealt * g.ls);
     if (e.hp <= 0 && e.hero && e.revive && !(e.reviveAt > g.t)) { e.hp = e.maxHp * 0.4; e.reviveAt = g.t + 120; e.view.events.push({ k: 'revive', x: e.x, y: e.y }); return dealt; }
@@ -1354,7 +1367,7 @@ const SIM = (() => {
   function stepHero(g, dt) {
     const h = g.hero, S = heroStats(h), D = HEROES[h.id];
     g.aura = S.aura; g.ls = S.ls; g.goldP = S.goldP; g.auraRate = S.auraRate; g.bossDmg = S.bossDmg; // usados no cálculo de dano e de ouro
-    if (g.duel) { h.maxHp = S.hp; h.dr = S.dr; h.revive = !!S.revive; } // o outro time precisa desses números para acertar este campeão
+    if (g.duel) { h.maxHp = S.hp; h.def = S.def; h.revive = !!S.revive; } // o outro time precisa desses números para acertar este campeão
     if (g.state === 'play' && S.income) { g.income += S.income * dt; const n = Math.floor(g.income); g.gold += n; g.income -= n; }
     h.qcd = Math.max(0, h.qcd - dt); h.wcd = Math.max(0, h.wcd - dt); h.rcd = Math.max(0, h.rcd - dt);
     for (const b of h.buffs) b.T -= dt; h.buffs = h.buffs.filter(b => b.T > 0);
@@ -1601,7 +1614,7 @@ const SIM = (() => {
 
   return { BAL, W, H, BASE, SPAWN, MOUTH, LANES, LANE_ROUTES, LANE_NAMES, RIVER, CAMPS, SOCKETS, SOCK_BONUS, posAt, distTo, laneDist, ENEMIES, TOWERS, ORDER, TOWER_HP, HEROES, HERO_IDS, MAX_LVL, heroStats, xpTo,
     ITEMS, ITEM_SLOTS, TIERS, BUILDS, roleKey, buyPlan, suggest, owns, TALENTS, TALENT_BY_ID, talentTier, talentPending, buyItem, sellItem, pickTalent,
-    roundGroups, roundLanes, hpScale, newGame, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
+    roundGroups, roundLanes, hpScale, newGame, HERO_DEF, heroDef, defPts: pts, defCut: cut, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
     CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, attackMove, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, newDuel, stepDuel, canBuild, DUEL };
 })();
 if (typeof module !== 'undefined') module.exports = SIM;
@@ -3017,7 +3030,8 @@ function heroExtras() { // inventário, talentos escolhidos e bônus das caçada
   $('#inv').querySelectorAll('.slot').forEach(b => b.onclick = openShop);
   const tal = h.talents.map(id => { const T = SIM.TALENT_BY_ID[id]; return typeof T.name === 'function' ? T.name(D) : T.name; });
   const hunts = Object.values(ENEMIES).filter(E => E.neutral).map(E => [E, h.perks.filter(p => p === E.neutral.perk).length]).filter(([, n]) => n).map(([E, n]) => `${E.name.split(' ')[0]} ×${n} (${E.neutral.txt})`);
-  $('#perks').innerHTML = [tal.length ? `<b>Talentos:</b> ${tal.join(', ')}` : '', hunts.length ? `<b>Caçadas:</b> ${hunts.join(' · ')}` : ''].filter(Boolean).join('<br>');
+  const S = SIM.heroStats(h), ac = Math.round(100 / (S.q.cd / D.q.cd) - 100), stat = [S.defBase >= 1 ? `Defesa ${Math.round(S.defBase)} (−${Math.round((1 - SIM.defCut(S.defBase)) * 100)}% de dano)` : '', ac >= 1 ? `Aceleração ${ac} (recarga −${Math.round((1 - S.q.cd / D.q.cd) * 100)}%)` : ''].filter(Boolean).join(' · ');
+  $('#perks').innerHTML = [stat ? `<b>Atributos:</b> ${stat}` : '', tal.length ? `<b>Talentos:</b> ${tal.join(', ')}` : '', hunts.length ? `<b>Caçadas:</b> ${hunts.join(' · ')}` : ''].filter(Boolean).join('<br>');
 }
 
 function useAbility(k, fromKey) { // habilidade com alvo: entra no modo de mira (ou lança no mouse, com a mira rápida); sem alvo: lança na hora
@@ -3312,7 +3326,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v53'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v54'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).

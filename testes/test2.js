@@ -60,7 +60,7 @@ const { TOWERS, SOCKETS, LANES } = SIM;
   assert(SIM.buyItem(g, 'couro') && SIM.buyItem(g, 'gema') && h.items.length === 2);
   const gold = g.gold; assert(SIM.buyPlan(g, 'couraca').cost === 250, 'com as peças, paga só a receita');
   assert(SIM.buyItem(g, 'couraca') && g.gold === gold - 250 && h.items.join() === 'couraca', 'peças viram o item');
-  assert(SIM.heroStats(h).hp === hp0 + 250 && Math.abs(SIM.heroStats(h).dr - 0.47) < 1e-9, 'couraça: vida e defesa');
+  assert(SIM.heroStats(h).hp === hp0 + 250 && Math.abs(SIM.heroStats(h).dr - (1 - SIM.defCut(SIM.defPts(0.35) + SIM.defPts(0.12)))) < 1e-9, 'couraça: vida e defesa (pontos: 35% + 12% viram 40%)');
   assert(SIM.buyPlan(g, 'titan').cost === 800 + 700, 'lendário: falta o coração e a receita');
   assert(SIM.buyItem(g, 'titan') && h.items.join() === 'titan' && SIM.heroStats(h).hp === hp0 + 600, 'titã');
   for (let i = 0; i < 5; i++) SIM.buyItem(g, 'espada'); assert(h.items.length === 6 && !SIM.buyItem(g, 'gema'), '6 espaços');

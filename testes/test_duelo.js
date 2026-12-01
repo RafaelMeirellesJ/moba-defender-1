@@ -85,4 +85,19 @@ const novo = (a = 'brann', b = 'varek') => SIM.newDuel(a, b);
   for (let i = 0; i < 30 * 20; i++) SIM.step(g, DT); const e = g.enemies.find(e => e.type === 'inv_' + g.arena.hero); assert(e, 'campeão do bot no mapa');
   const x0 = e.x, y0 = e.y; for (let i = 0; i < 30 * 6; i++) SIM.step(g, DT); assert(Math.hypot(e.x - x0, e.y - y0) > 5, 'o bot anda sozinho');
 }
+{ // defesa e aceleração em pontos (formato dos MOBAs), teto suave de velocidade de ataque, e armadura dos campeões crescendo por nível
+  const near = (a, b, m) => assert(Math.abs(a - b) < 0.005, `${m}: ${a.toFixed(3)} (esperado ${b.toFixed(3)})`);
+  const g1 = SIM.newGame('kaela'); g1.hero.items = ['couro']; near(SIM.heroStats(g1.hero).dr, 0.08, 'uma fonte sozinha vale o mesmo que antes');
+  const g2 = SIM.newGame('brann'), h2 = g2.hero; h2.items = ['titan', 'couraca']; h2.talents = ['forca', 'foco', 'comandante', 'pedra']; h2.buffs = [{ T: 5, dr: 0.35 }];
+  const dr = SIM.heroStats(h2).dr; assert(dr > 0.55 && dr < 0.65, 'somar fontes rende cada vez menos em %, sem teto: ' + dr.toFixed(2));
+  h2.items.push('grevas'); assert(SIM.heroStats(h2).dr > dr, 'mais defesa sempre ajuda (antes travava em 70%)');
+  const g3 = SIM.newGame('kaela'), h3 = g3.hero; h3.items = ['amuleto']; h3.talents = ['forca', 'foco', 'comandante', 'sangue', 'mestre', 'avatar'];
+  near(SIM.heroStats(h3).q.cd / SIM.HEROES.kaela.q.cd, 100 / (100 + 11.1 + 25 + 53.8), 'aceleração em pontos: nada se perde num teto');
+  const g4 = SIM.newGame('ragna'), h4 = g4.hero; h4.items = ['tempestade', 'arcoc', 'aladas']; h4.talents = ['agil', 'foco', 'comandante', 'sangue', 'mestre', 'lenda']; h4.buffs = [{ T: 5, rateMul: 1.8 }]; h4.hp = 1;
+  const base = SIM.HEROES.ragna.lv(h4.lvl).rate; assert(SIM.heroStats(h4).rate >= base / 4 - 1e-9, 'velocidade de ataque para em 4× a base');
+  const M = novo('kaela', 'brann'), hr = M.r.hero, golpe = lvl => { hr.lvl = lvl; hr.hp = hr.maxHp = 1e6; run(M, 0.04); const v = hr.hp; SIM.hurt(M.b, hr, 100, 'magic', 0, null); return v - hr.hp; };
+  const d1 = golpe(1), d18 = golpe(18); near(d1 / 100, SIM.defCut(11 + 53.85), 'no nível 1 o campeão apanha como antes');
+  assert(d18 < d1 * 0.8, `a resistência cresce com o nível: ${d1.toFixed(1)} → ${d18.toFixed(1)} de 100`);
+}
+console.log('defesa em pontos ok');
 console.log('duelo ok');
