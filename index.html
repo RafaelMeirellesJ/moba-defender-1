@@ -52,7 +52,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .nickrow { display: flex; gap: 8px; align-items: center; }
 .salarow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
 .salarow input { width: 8.5em; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--gold); background: #0b1218; color: inherit; font: inherit; text-transform: uppercase; letter-spacing: .12em; }
-body.red #inv, body.red .herobtns, body.red #h-pas, body.red .abp, body.red #perks, body.red #b-wave, body.red .shopwrap { display: none !important; } /* quem comanda o vermelho não constrói nem compra */
+body.duel #b-wave { display: none !important; } /* no duelo as rodadas têm hora marcada para os dois */
 .salalog { font-size: .78em; line-height: 1.35; }
 .salacode { font-size: 1.7em; letter-spacing: .18em; color: #f0d58c; user-select: all; }
 .nickrow input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--gold); background: #0b1218; color: inherit; font: inherit; }
@@ -845,9 +845,9 @@ const SIM = (() => {
   // a horda é o exército do bot; o bot tem torres perto do portal e um campeão que defende, empurra e caça os seus. =====
   const ARENA = { facil: { lvl: -2, towers: 0.6, respawn: 16, core: 2600, horde: 0.4 }, normal: { lvl: 0, towers: 1, respawn: 12, core: 3200, horde: 0.55 }, dificil: { lvl: 3, towers: 1.4, respawn: 8, core: 4500, horde: 0.75 } };
   const ALLY = { hp: 110, dmg: 9, rate: 1.0, range: 52, speed: 54, r: 10 };
-  function startArena(g, diff, human) { // human: campeão de outro jogador, que passa a comandar o lado vermelho (duelo no mesmo mapa)
+  function startArena(g, diff) {
     const A = ARENA[diff] || ARENA.normal, others = HERO_IDS.filter(id => id !== g.hero.id);
-    g.arena = { diff: ARENA[diff] ? diff : 'normal', A, hero: HERO_IDS.includes(human) ? human : others[(g.nextId * 7 + g.hero.id.length) % others.length], human: HERO_IDS.includes(human), respawnAt: 6, aq: [] };
+    g.arena = { diff: ARENA[diff] ? diff : 'normal', A, hero: others[(g.nextId * 7 + g.hero.id.length) % others.length], respawnAt: 6, aq: [] };
     g.allies = []; g.etowers = []; g.ecore = { id: -1, x: SPAWN.x, y: SPAWN.y - 10, hp: A.core, maxHp: A.core, ecore: true, r: 40 };
   }
   const arenaLvl = g => Math.max(1, Math.min(MAX_LVL, 1 + Math.floor(g.t / 55) + g.arena.A.lvl));
@@ -865,11 +865,12 @@ const SIM = (() => {
   }
   function hitETower(g, t, dmg) { // torre do bot levando dano (do seu campeão ou dos seus soldados)
     if (t.hp <= 0) return; t.hp -= dmg;
-    if (t.hp <= 0) { g.etowers = g.etowers.filter(o => o !== t); g.gold += 90; gainXp(g, 40); g.events.push({ k: 'etowerdown', x: t.x, y: t.y, gold: 90 }); }
+    if (t.hp <= 0) { const i = g.etowers.indexOf(t); if (i >= 0) g.etowers.splice(i, 1); g.gold += 90; gainXp(g, 40); g.events.push({ k: 'etowerdown', x: t.x, y: t.y, gold: 90 });
+      if (g.foe) { g.foe.towersLost++; g.foe.events.push({ k: 'towerdown', x: t.x, y: t.y, id: t.id }); } }
   }
   function hitECore(g, dmg) {
     const c = g.ecore; if (!c || c.hp <= 0) return; c.hp -= dmg; g.events.push({ k: 'ecorehit' });
-    if (c.hp <= 0) { c.hp = 0; g.state = 'won'; g.events.push({ k: 'won' }); }
+    if (c.hp <= 0) { c.hp = 0; g.state = 'won'; if (!g.duel) g.events.push({ k: 'won' }); }
   }
   const allyTargets = g => [...g.enemies.filter(e => e.hp > 0 && !ENEMIES[e.type].flying)];
   function stepArena(g, dt) {
@@ -942,11 +943,13 @@ const SIM = (() => {
   }
 
   const towerAt = (g, sock) => g.towers.find(t => t.sock === sock);
-  const canPlace = (g, sock, type) => SOCKETS[sock] && !towerAt(g, sock) && g.gold >= TOWERS[type].levels[0].cost;
+  const canBuild = (g, sock) => { const S = SOCKETS[sock]; return !!S && (!g.duel || Math.hypot(S.x - g.home.x, S.y - g.home.y) < Math.hypot(S.x - g.foe.home.x, S.y - g.foe.home.y)); };
+  const canPlace = (g, sock, type) => SOCKETS[sock] && !towerAt(g, sock) && !(g.etowers || []).some(t => t.sock === sock) && canBuild(g, sock) && g.gold >= TOWERS[type].levels[0].cost;
   function place(g, sock, type) {
     if (!canPlace(g, sock, type)) return null;
     const c = TOWERS[type].levels[0].cost, S = SOCKETS[sock]; g.gold -= c;
     const t = { id: g.nextId++, type, sock, x: S.x, y: S.y, lvl: 0, spec: null, bonus: S.bonus || null, shots: 0, spent: c, cd: 0, ang: -Math.PI / 2, mode: 'first', dealt: 0, kills: 0, hp: TOWER_HP[0], maxHp: TOWER_HP[0] };
+    if (g.duel) t.etower = true; // para o outro time ela é torre inimiga
     g.towers.push(t); g.events.push({ k: 'build', x: t.x, y: t.y }); return t;
   }
   const levelStats = (type, lvl, spec) => lvl < 3 ? TOWERS[type].levels[lvl] : TOWERS[type].specs[spec].levels[lvl - 3];
@@ -1008,9 +1011,9 @@ const SIM = (() => {
     }
   }
   function hurt(g, e, dmg, kind, pierce, src) {
-    if (e.hp <= 0) return 0;
+    if (e.hp <= 0 || e.dead) return 0;
     const E = ENEMIES[e.type];
-    if (E.neutral) e.aggro = true;
+    if (E.neutral) { e.aggro = true; e.by = g.side; } // no duelo a criatura persegue e premia quem a atacou
     if (src && src.sock != null) { // torre: Bênção Rúnica e aura do campeão
       if (g.runeT > 0) dmg *= 1.25;
       if (g.aura && !g.hero.dead && Math.hypot(g.hero.x - src.x, g.hero.y - src.y) <= 260) dmg *= 1 + g.aura;
@@ -1018,10 +1021,12 @@ const SIM = (() => {
     }
     if (src === g.hero && g.bossDmg && (E.boss || E.champ)) dmg *= 1 + g.bossDmg;
     const m = kind === 'phys' ? 1 - (E.armor || 0) * (1 - (pierce || 0)) : 1 - (E.resist || 0);
-    const real = dmg * m, dealt = Math.min(e.hp, real);
-    e.hp -= real; if (src) src.dealt += dealt;
+    const real = dmg * m * (e.hero ? 1 - (e.dr || 0) : 1), dealt = Math.min(e.hp, real);
+    e.hp -= real; if (src) src.dealt += dealt; if (e.hero) e.lastHit = g.t;
     if (src === g.hero && g.ls) src.hp = Math.min(heroStats(src).hp, src.hp + dealt * g.ls);
+    if (e.hp <= 0 && e.hero && e.revive && !(e.reviveAt > g.t)) { e.hp = e.maxHp * 0.4; e.reviveAt = g.t + 120; e.view.events.push({ k: 'revive', x: e.x, y: e.y }); return dealt; }
     if (e.hp <= 0) {
+      if (e.hero) { e.hp = 0; e.dead = true; e.respawn = RESPAWN; e.tx = e.ty = null; e.focus = null; e.view.events.push({ k: 'herodown', x: e.x, y: e.y }); } // campeão do outro time cai e renasce na base dele
       const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0))); g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty);
       g.events.push({ k: 'kill', x: e.x, y: e.y, gold, type: e.type, ang: e.ang, id: e.id });
       if (E.split) for (let i = 0; i < E.split.n; i++) spawn(g, E.split.type, e.wave, e.lane, Math.max(0, e.d + (i - 1) * 12));
@@ -1054,53 +1059,6 @@ const SIM = (() => {
       for (const v of victims) v === h ? hitHero(g, dmg) : v.ally ? (v.hp -= dmg * 2) : hitTower(g, v, dmg);
       g.events.push({ k: 'eshot', x0: e.x, y0: e.y, x1: tgt.x, y1: tgt.y, type: e.type, splash: C.splash || 0, id: e.id });
     }
-    return true;
-  }
-  // ---- campeão vermelho comandado por outro jogador: anda para onde mandam, bate no alvo marcado (ou em quem estiver ao alcance) e tem três golpes ----
-  const RED = { q: { name: 'Golpe', desc: 'Explosão numa área: dano em tudo e atordoa o campeão azul.', cd: 6, range: 320, r: 110, mult: 3, stun: 0.6 },
-    w: { name: 'Investida', desc: 'Salta até o ponto escolhido.', cd: 9, range: 300, r: 40 },
-    r: { name: 'Fúria', desc: 'Explosão grande: muito dano e atordoamento longo.', cd: 38, range: 360, r: 165, mult: 6, stun: 1.2 } };
-  const redOf = g => g.arena && g.arena.human ? g.enemies.find(e => e.hp > 0 && e.type === 'inv_' + g.arena.hero) || null : null;
-  const redFoes = g => [...(g.hero.dead ? [] : [g.hero]), ...g.allies.filter(a => a.hp > 0), ...g.towers];
-  function redHit(g, e, v, dmg) {
-    if (v === g.hero) hitHero(g, dmg); else if (v.ally) v.hp -= dmg * 2; else if (v.core) { if ((e.coreN = (e.coreN || 0) + 1) % 2 === 0) { g.lives -= 1; g.leaked += 1; g.events.push({ k: 'leak', n: 1 }); } } // o Núcleo azul perde 1 vida a cada 2 golpes
-    else hitTower(g, v, dmg);
-  }
-  function redStep(g, e, E, dt) {
-    for (const k of SLOTS) if (e['c' + k] > 0) e['c' + k] -= dt;
-    const sp = e.speed * 2.6 * (1 - e.slow), range = E.champ.range;
-    const go = (tx, ty) => { const d = Math.hypot(tx - e.x, ty - e.y); if (d < 1) return 0; const mv = Math.min(d, sp * dt); e.x += (tx - e.x) / d * mv; e.y += (ty - e.y) / d * mv; e.ang = Math.atan2(ty - e.y, tx - e.x); return d - mv; };
-    let tgt = null;
-    if (e.aim === 'core') tgt = { x: BASE.x, y: BASE.y, core: true };
-    else if (e.aim === 'hero') tgt = g.hero.dead ? null : g.hero;
-    else if (e.aim != null) tgt = g.allies.find(a => a.id === e.aim && a.hp > 0) || g.towers.find(t => t.id === e.aim) || null;
-    if (e.aim != null && !tgt) e.aim = null; // o alvo morreu ou sumiu
-    if (tgt) { if (Math.hypot(tgt.x - e.x, tgt.y - e.y) > range * 0.9) { e.fighting = false; go(tgt.x, tgt.y); return true; } }
-    else if (e.tx != null) { e.fighting = false; if (go(e.tx, e.ty) < 2) e.tx = e.ty = null; return true; }
-    else { let bd = range; for (const v of redFoes(g)) { const d = Math.hypot(v.x - e.x, v.y - e.y); if (d < bd) { bd = d; tgt = v; } } } // parado: bate em quem estiver ao alcance
-    if (!tgt) { e.fighting = false; return true; }
-    e.fighting = true; e.ang = Math.atan2(tgt.y - e.y, tgt.x - e.x);
-    if ((e.acd -= dt) <= 0) { e.acd = E.champ.rate; redHit(g, e, tgt, e.cdmg * BAL.champDmg); g.events.push({ k: 'eshot', x0: e.x, y0: e.y, x1: tgt.x, y1: tgt.y, type: e.type, splash: 0, id: e.id }); }
-    return true;
-  }
-  function redOrder(g, x, y) { // clique de quem comanda o vermelho: num alvo, ataca; no chão, anda
-    const e = redOf(g); if (!e || !isFinite(x) || !isFinite(y)) return;
-    let aim = null, bd = Infinity;
-    const at = (v, key, up, rad) => { const d = Math.hypot(v.x - x, v.y - up - y); if (d < rad && d < bd) { bd = d; aim = key; } };
-    if (!g.hero.dead) at(g.hero, 'hero', 22, 40);
-    for (const a of g.allies) if (a.hp > 0) at(a, a.id, 22, 34);
-    for (const t of g.towers) at(t, t.id, 35, 45);
-    at(BASE, 'core', 60, 80);
-    e.aim = aim; if (aim == null) { e.tx = Math.max(20, Math.min(W - 20, x)); e.ty = Math.max(20, Math.min(H - 20, y)); } else e.tx = e.ty = null;
-  }
-  function redCast(g, k, x, y) {
-    const e = redOf(g), A = RED[k]; if (!e || !A || g.state !== 'play' || e.stunT > 0 || e['c' + k] > 0 || !isFinite(x) || !isFinite(y)) return false;
-    const d = Math.hypot(x - e.x, y - e.y) || 1, f = Math.min(1, A.range / d), tx = Math.max(20, Math.min(W - 20, e.x + (x - e.x) * f)), ty = Math.max(20, Math.min(H - 20, e.y + (y - e.y) * f));
-    e['c' + k] = A.cd; e.ang = Math.atan2(ty - e.y, tx - e.x);
-    if (k === 'w') { const x0 = e.x, y0 = e.y; e.x = tx; e.y = ty; e.tx = e.ty = null; g.events.push({ k: 'ab', foe: true, slot: k, hero: g.arena.hero, kind: 'dash', x0, y0, x1: tx, y1: ty, x: tx, y: ty, r: A.r, id: e.id }); return true; }
-    const dmg = e.cdmg * BAL.champDmg * A.mult;
-    for (const v of redFoes(g)) if (Math.hypot(v.x - tx, v.y - ty) <= A.r) { redHit(g, e, v, dmg); if (v === g.hero) g.hero.stunT = Math.max(g.hero.stunT || 0, A.stun); }
-    g.events.push({ k: 'ab', foe: true, slot: k, hero: g.arena.hero, kind: 'blast', x: tx, y: ty, r: A.r, id: e.id });
     return true;
   }
   function invaderAI(g, e, E, dt) { // campeão adversário: caça o seu campeão, luta, solta habilidades e foge quando está quase morto
@@ -1149,7 +1107,8 @@ const SIM = (() => {
     for (const e of g.enemies) {
       if (e.hp <= 0 || (ENEMIES[e.type].flying && !air)) continue;
       const dist = Math.hypot(e.x - t.x, e.y - t.y); if (dist > S.range) continue;
-      const v = t.mode === 'first' ? progress(e) : t.mode === 'last' ? -progress(e) : t.mode === 'strong' ? e.hp : -dist;
+      const pr = e.lane < 0 ? 0.5 : g.flip ? 1 - progress(e) : progress(e); // o time vermelho defende o outro lado das rotas
+      const v = t.mode === 'first' ? pr : t.mode === 'last' ? -pr : t.mode === 'strong' ? e.hp : -dist;
       if (v > bv) { bv = v; best = e; }
     }
     return best;
@@ -1173,7 +1132,7 @@ const SIM = (() => {
           dmg, kind: 'phys', pierce: D.pierce || 0, src: t });
       }
     } else if (t.type === 'cannon') {
-      const flight = S.range > 250 ? 1.2 : 0.8, moving = !e.fighting, [tx, ty] = moving ? posAt(LANES[e.lane], e.d + e.speed * (1 - e.slow) * flight) : [e.x, e.y]; // mira à frente do alvo
+      const flight = S.range > 250 ? 1.2 : 0.8, moving = !e.fighting && e.lane >= 0, [tx, ty] = moving ? posAt(LANES[e.lane], e.d + (e.dir || 1) * e.speed * (1 - e.slow) * flight) : [e.x, e.y]; // mira à frente do alvo
       g.shots.push({ k: 'cannon', x0: t.x, y0: t.y - 34, tx, ty, t: 0, dur: flight, dmg: S.dmg, splash: S.splash, burn: S.burn || 0, src: t });
     } else if (t.type === 'glacial') {
       const hits = S.aura ? g.enemies.filter(o => o.hp > 0 && Math.hypot(o.x - t.x, o.y - t.y) <= S.range) : [e];
@@ -1252,8 +1211,8 @@ const SIM = (() => {
     hurt(g, e, dmg, kind, A.pierce || 0, h);
     if (A.stun) stun(e, A.stun);
     if (A.slow) { e.slow = Math.max(e.slow, A.slow); e.slowT = Math.max(e.slowT, A.slowT || 2); }
-    if (A.burn) { e.burn = A.burn; e.burnT = 3; e.burnSrc = h; }
-    if (A.knock && e.lane >= 0 && !ENEMIES[e.type].boss) { e.d = Math.max(0, e.d - A.knock); const [x, y] = posAt(LANES[e.lane], e.d); e.x = x; e.y = y; }
+    if (A.burn) { e.burn = A.burn; e.burnT = 3; e.burnSrc = h; e.burnG = g; }
+    if (A.knock && e.lane >= 0 && !ENEMIES[e.type].boss) { e.d = Math.max(0, Math.min(LANES[e.lane].len, e.d - (e.dir || 1) * A.knock)); const [x, y] = posAt(LANES[e.lane], e.d); e.x = x; e.y = y; }
   }
   function repairAround(g, x, y, r, f) { for (const t of g.towers) if (r == null || Math.hypot(t.x - x, t.y - y) <= r) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * f); }
   function blast(g, h, A, x, y, kind) {
@@ -1280,7 +1239,7 @@ const SIM = (() => {
     else if (A.kind === 'nova') blast(g, h, A, h.x, h.y, kind);
     else if (A.kind === 'buff') { h.buffs.push({ T: A.T, rateMul: A.rateMul, range: A.range, dr: A.dr, regen: A.regen, ls: A.ls, slot: k }); if (A.repair) repairAround(g, h.x, h.y, A.rr, A.repair); }
     else if (A.kind === 'tbuff') { g.tbuffs.push({ T: A.T, rate: A.trate, dmg: A.tdmg, r: A.r || null, follow: !!A.follow, x: h.x, y: h.y, hero: h.id }); if (A.repair) repairAround(g, 0, 0, null, A.repair); }
-    else if (A.kind === 'core') { g.lives = Math.min(g.maxLives, g.lives + A.lives); repairAround(g, 0, 0, null, A.repair); ev.x = BASE.x; ev.y = BASE.y; }
+    else if (A.kind === 'core') { g.lives = Math.min(g.maxLives, g.lives + A.lives); repairAround(g, 0, 0, null, A.repair); ev.x = (g.home || BASE).x; ev.y = (g.home || BASE).y; }
     else if (A.kind === 'zone') {
       const z = { x: A.self ? h.x : x, y: A.self ? h.y : y, r: A.r || 0, T: A.T, max: A.T, dps: A.dps || 0, slow: A.slow || 0, repair: A.repair || 0, heal: A.heal || 0, self: !!A.self,
         trap: A.trap || 0, hit: A.hit || 0, stun: A.stun || 0, caught: [], hero: h.id, slot: k, kind };
@@ -1305,7 +1264,7 @@ const SIM = (() => {
         if (!inside(e)) continue;
         if (z.dps) hurt(g, e, z.dps * dt, z.kind, 0, h);
         if (z.slow) { e.slow = Math.max(e.slow, z.slow); e.slowT = Math.max(e.slowT, 0.3); }
-        if (z.trap && !z.caught.includes(e.id) && z.caught.length < z.trap && e.lane >= 0 && !ENEMIES[e.type].flying) {
+        if (z.trap && !z.caught.includes(e.id) && z.caught.length < z.trap && (e.lane >= 0 || e.hero) && !ENEMIES[e.type].flying) {
           z.caught.push(e.id); stun(e, z.stun); hurt(g, e, z.hit, 'phys', 0, h); g.events.push({ k: 'trap', x: e.x, y: e.y });
           if (z.caught.length >= z.trap) z.T = 0;
         }
@@ -1328,29 +1287,32 @@ const SIM = (() => {
     if (S.onhit && e.hp > 0) hurt(g, e, S.onhit, 'magic', 0, h);
     if (S.cleave) for (const o of foes(g)) if (o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= 85) hurt(g, o, dmg * S.cleave, D.kind, 0, h);
     if (P.slow) { e.slow = Math.max(e.slow, P.slow); e.slowT = Math.max(e.slowT, 1); }
-    if (P.burn && e.hp > 0) { e.burn = Math.max(e.burnT > 0 ? e.burn || 0 : 0, dmg * P.burn); e.burnT = 3; e.burnSrc = h; }
+    if (P.burn && e.hp > 0) { e.burn = Math.max(e.burnT > 0 ? e.burn || 0 : 0, dmg * P.burn); e.burnT = 3; e.burnSrc = h; e.burnG = g; }
     if (P.splash && h.atk % P.every === 0) { for (const o of foes(g)) if (o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= P.splash) hurt(g, o, dmg * 0.6, D.kind, 0, h); g.events.push({ k: 'pop', x: e.x, y: e.y, r: P.splash, hero: h.id }); }
   }
   function stepHero(g, dt) {
     const h = g.hero, S = heroStats(h), D = HEROES[h.id];
     g.aura = S.aura; g.ls = S.ls; g.goldP = S.goldP; g.auraRate = S.auraRate; g.bossDmg = S.bossDmg; // usados no cálculo de dano e de ouro
+    if (g.duel) { h.maxHp = S.hp; h.dr = S.dr; h.revive = !!S.revive; } // o outro time precisa desses números para acertar este campeão
     if (g.state === 'play' && S.income) { g.income += S.income * dt; const n = Math.floor(g.income); g.gold += n; g.income -= n; }
     h.qcd = Math.max(0, h.qcd - dt); h.wcd = Math.max(0, h.wcd - dt); h.rcd = Math.max(0, h.rcd - dt);
     for (const b of h.buffs) b.T -= dt; h.buffs = h.buffs.filter(b => b.T > 0);
     const P = D.passive || {};
     if (P.towerRegen && !h.dead && g.state === 'play') repairAround(g, h.x, h.y, P.tr, P.towerRegen * dt);
     if (h.dead) {
-      if (g.state === 'play' && (h.respawn -= dt) <= 0) { Object.assign(h, HERO_HOME, { dead: false, hp: S.hp, lastHit: g.t }); g.events.push({ k: 'herorespawn', x: h.x, y: h.y }); }
+      if (g.state === 'play' && (h.respawn -= dt) <= 0) { Object.assign(h, g.heroHome || HERO_HOME, { dead: false, hp: S.hp, lastHit: g.t, slow: 0, slowT: 0, stunT: 0, burnT: 0 }); g.events.push({ k: 'herorespawn', x: h.x, y: h.y }); }
       return;
     }
-    h.atCore = Math.hypot(h.x - BASE.x, h.y - BASE.y) <= CORE.healR;
+    if (h.slowT > 0) { h.slowT -= dt; if (h.slowT <= 0) h.slow = 0; }
+    if (h.burnT > 0) { h.burnT -= dt; hurt(h.burnG || g, h, h.burn * dt, 'magic', 0, h.burnSrc); if (h.dead) return; }
+    const home = g.home || BASE; h.atCore = Math.hypot(h.x - home.x, h.y - home.y) <= CORE.healR;
     h.hp = Math.min(S.hp, h.hp + ((g.t - h.lastHit > 3 ? CORE.regen : 0) + S.regen + (h.atCore ? S.hp * CORE.heal : 0)) * dt);
     if (h.stunT > 0) { h.stunT -= dt; h.moving = false; return; }
     const F = h.focus != null ? hostiles(g).find(e => e.id === h.focus && e.hp > 0) : null, pad = F ? (F.ecore ? 40 : F.etower ? 20 : 0) : 0;
     if (h.focus != null && !F) h.focus = null;
     if (F) { if (Math.hypot(F.x - h.x, F.y - h.y) - pad > S.range * 0.95) { h.tx = F.x; h.ty = F.y; } else h.tx = h.ty = null; } // persegue o alvo indicado até alcançar
     if (h.tx != null) {
-      const dx = h.tx - h.x, dy = h.ty - h.y, d = Math.hypot(dx, dy), mv = S.speed * dt;
+      const dx = h.tx - h.x, dy = h.ty - h.y, d = Math.hypot(dx, dy), mv = S.speed * (1 - (h.slow || 0)) * dt;
       if (d <= mv) { h.x = h.tx; h.y = h.ty; h.tx = h.ty = null; }
       else { h.x += dx / d * mv; h.y += dy / d * mv; h.ang = Math.atan2(dy, dx); }
     }
@@ -1361,7 +1323,7 @@ const SIM = (() => {
     let best = F && Math.hypot(F.x - h.x, F.y - h.y) - pad <= S.range ? F : null, bd = S.range; // o alvo indicado tem prioridade
     if (!best) for (const e of g.enemies) { const d = Math.hypot(e.x - h.x, e.y - h.y) - (ENEMIES[e.type].champ ? 40 : 0); if (e.hp > 0 && d <= bd) { bd = d; best = e; } } // prefere campeões
     if (!best) for (const m of g.neutrals) { const d = Math.hypot(m.x - h.x, m.y - h.y); if (m.hp > 0 && (m.aggro || m.id === h.focus) && d <= bd) { bd = d; best = m; } } // neutro só se foi mandado caçar
-    if (!best && g.arena) { for (const t of g.etowers) { const d = Math.hypot(t.x - h.x, t.y - h.y) - 20; if (d <= bd) { bd = d; best = t; } } if (!best && Math.hypot(g.ecore.x - h.x, g.ecore.y - h.y) - 40 <= bd) best = g.ecore; }
+    if (!best && (g.arena || g.duel)) { for (const t of g.etowers) { const d = Math.hypot(t.x - h.x, t.y - h.y) - 20; if (d <= bd) { bd = d; best = t; } } if (!best && Math.hypot(g.ecore.x - h.x, g.ecore.y - h.y) - 40 <= bd) best = g.ecore; }
     if (!best) { h.cd = 0; return; }
     h.ang = Math.atan2(best.y - h.y, best.x - h.x); h.cd = S.rate; g.events.push({ k: 'hatk' }); // golpe: a tela mostra a pose de ataque
     if (best.etower || best.ecore) { if (D.melee) g.events.push({ k: 'slash', x: best.x, y: best.y, ang: h.ang }); else g.shots.push({ k: 'hero', hero: h.id, x: h.x, y: h.y - 14, ang: h.ang, target: best, speed: D.shot || 560, dmg: S.dmg, kind: D.kind, pierce: 0, src: h, bld: true }); if (D.melee) best.ecore ? hitECore(g, S.dmg) : hitETower(g, best, S.dmg); }
@@ -1371,9 +1333,10 @@ const SIM = (() => {
 
   const LEASH = 280; // longe disso do acampamento, a criatura desiste e volta curada
   function stepNeutrals(g, dt) {
-    const h = g.hero;
+    const h = g.hero, mine = m => (m.by ?? g.side) === g.side;
     for (const m of g.neutrals) {
       if (m.hp <= 0) continue;
+      if (g.duel && (m.aggro ? !mine(m) : g.side !== 'b')) continue; // no duelo cada bicho anda uma vez por passo: o irritado com quem o atacou, o parado com o azul
       const N = ENEMIES[m.type].neutral, c = g.camps[m.camp];
       if (m.stunT > 0) { m.stunT -= dt; m.fighting = false; continue; }
       if (m.aggro && (h.dead || Math.hypot(h.x - c.x, h.y - c.y) > LEASH)) { m.aggro = false; m.hp = m.maxHp; if (h.focus === m.id) h.focus = null; }
@@ -1384,14 +1347,134 @@ const SIM = (() => {
         if ((m.acd -= dt) <= 0) { m.acd = N.rate; hitHero(g, N.dmg * (1 + 0.08 * g.wave)); g.events.push({ k: 'eshot', x0: m.x, y0: m.y, x1: h.x, y1: h.y, type: 'vorna', splash: 0, id: m.id }); }
       } else if (d > 3) { const mv = Math.min(d, 120 * dt); m.x += (tx - m.x) / d * mv; m.y += (ty - m.y) / d * mv; m.ang = Math.atan2(ty - m.y, tx - m.x); }
     }
-    for (const m of g.neutrals) if (m.hp <= 0) {
-      const N = ENEMIES[m.type].neutral, gold = N.gold ? N.gold + 6 * g.wave : 0;
+    for (const m of g.neutrals) if (m.hp <= 0 && !m.done && mine(m)) {
+      m.done = true; const N = ENEMIES[m.type].neutral, gold = N.gold ? N.gold + 6 * g.wave : 0;
       g.gold += gold; if (N.buff) g.runeT = N.buff; g.camps[m.camp].back = g.wave + 3;
       if (h.focus === m.id) h.focus = null;
       const before = heroStats(h).hp; h.perks.push(N.perk); if (!h.dead) h.hp += heroStats(h).hp - before; // bônus permanente da caçada
       g.events.push({ k: 'camp', x: m.x, y: m.y, gold, buff: N.buff || 0, txt: N.txt, type: m.type });
     }
-    g.neutrals = g.neutrals.filter(m => m.hp > 0);
+    g.neutrals = g.neutrals.filter(m => m.hp > 0 || (!m.done && !mine(m))); // o prêmio de quem matou sai na vez dele
+  }
+
+  function stepTowers(g, dt) {
+    for (const t of g.towers) {
+      t.cd -= dt; if (t.cd > 0) continue;
+      const S = stats(t), e = pick(g, t, S, TOWERS[t.type].air);
+      if (!e) { t.cd = 0; continue; }
+      const near = g.auraRate && !g.hero.dead && Math.hypot(g.hero.x - t.x, g.hero.y - t.y) <= 260 ? g.auraRate : 0;
+      fire(g, t, e, S); t.cd += S.rate / (1 + towerBuff(g, t, 'rate') + near);
+    }
+  }
+  function stepShots(g, dt) {
+    for (const s of g.shots) {
+      if (s.k === 'cannon') {
+        s.t += dt;
+        if (s.t >= s.dur) {
+          s.done = true;
+          for (const e of g.enemies) if (e.hp > 0 && !ENEMIES[e.type].flying && Math.hypot(e.x - s.tx, e.y - s.ty) <= s.splash) {
+            hurt(g, e, s.dmg, 'phys', 0, s.src);
+            if (s.burn) { e.burn = s.burn; e.burnT = 3; e.burnSrc = s.src; e.burnG = g; }
+          }
+          g.events.push({ k: 'boom', x: s.tx, y: s.ty, r: s.splash });
+        }
+        continue;
+      }
+      const e = s.target; if (e.hp <= 0) { s.done = true; continue; }
+      const dx = e.x - s.x, dy = e.y - s.y, d = Math.hypot(dx, dy), mv = s.speed * dt;
+      s.ang = Math.atan2(dy, dx);
+      if (d <= mv + 5) { s.done = true; if (s.bld) e.ecore ? hitECore(g, s.dmg) : hitETower(g, e, s.dmg); else if (s.k === 'hero') heroHit(g, g.hero, e, s.dmg); else hurt(g, e, s.dmg, s.kind, s.pierce, s.src); g.events.push({ k: 'hit', x: e.x, y: e.y, kind: s.k }); }
+      else { s.x += dx / d * mv; s.y += dy / d * mv; }
+    }
+    g.shots = g.shots.filter(s => !s.done);
+  }
+
+  // ---------- duelo: dois times iguais no mesmo mapa ----------
+  // Cada time é um "ponto de vista" com as mesmas peças do jogo sozinho: campeão (nível, itens, talentos, habilidades), ouro, torres que ele mesmo
+  // constrói, soldados e Núcleo. O tempo, as rodadas e os bichos da mata são da partida e valem para os dois. Nada aqui sorteia: comandos iguais dão a mesma partida.
+  const DUEL = { core: 3200, perLife: 160, every: 26, first: 8, gold: n => 15 + n * 2 };
+  const RED_HOME = { x: SPAWN.x - 140, y: SPAWN.y + 100 };
+  function duelView(M, side, heroId) {
+    if (!HEROES[heroId]) heroId = 'kaela';
+    const b = side === 'b', home = b ? { x: BASE.x, y: BASE.y } : { x: SPAWN.x, y: SPAWN.y - 10 }, heroHome = b ? HERO_HOME : RED_HOME, L1 = HEROES[heroId].lv(1);
+    const core = { id: b ? -1 : -2, x: home.x, y: home.y, hp: DUEL.core, maxHp: DUEL.core, ecore: true, r: 40 };
+    const V = { side, duel: true, home, heroHome, flip: !b, core, gold: BAL.gold0, income: 0, kills: 0, leaked: 0, towersLost: 0, sendIncome: 0, sentChamp: 0,
+      towers: [], allies: [], enemies: [], shots: [], events: [], zones: [], tbuffs: [], pending: [], queue: [], runeT: 0, maxWave: Infinity, arena: null };
+    V.hero = { id: heroId, type: 'inv_' + heroId, hero: true, view: V, ...heroHome, tx: null, ty: null, lvl: 1, xp: 0, hp: L1.hp, maxHp: L1.hp, dead: false, respawn: 0, lastHit: -99, buffs: [], atk: 0,
+      cd: 0, qcd: 0, wcd: 0, rcd: 0, ang: b ? -0.6 : 2.5, moving: false, dealt: 0, kills: 0, focus: null, items: [], talents: [], perks: [], lane: -1, d: 0, slow: 0, slowT: 0, stunT: 0, wave: 1, fighting: true, dr: 0 };
+    const acc = (k, get, set) => Object.defineProperty(V, k, { get, set, enumerable: true });
+    for (const k of ['t', 'wave', 'countdown', 'nextId', 'neutrals', 'camps']) acc(k, () => M[k], v => { M[k] = v; });
+    acc('state', () => M.state === 'over' ? (M.winner === side ? 'won' : 'lost') : M.state, v => { if (v === 'won' || v === 'lost') duelOver(M, v === 'won' ? side : b ? 'r' : 'b'); else if (M.state !== 'over') M.state = v; });
+    acc('lives', () => Math.ceil(core.hp / DUEL.perLife), v => { core.hp = Math.max(0, Math.min(core.maxHp, v * DUEL.perLife)); if (core.hp <= 0) duelOver(M, b ? 'r' : 'b'); });
+    acc('maxLives', () => core.maxHp / DUEL.perLife, v => { core.maxHp = v * DUEL.perLife; });
+    return V;
+  }
+  function duelOver(M, winner) {
+    if (M.state === 'over') return; M.state = 'over'; M.winner = winner;
+    for (const V of M.views) V.events.push({ k: V.side === winner ? 'won' : 'lost' });
+  }
+  function newDuel(heroB, heroR) {
+    const M = { t: 0, wave: 0, countdown: DUEL.first, nextId: 1, state: 'play', winner: null, neutrals: [], camps: CAMPS.map(c => ({ ...c, back: 0 })), sq: [] };
+    const b = duelView(M, 'b', heroB), r = duelView(M, 'r', heroR);
+    b.foe = r; r.foe = b; b.etowers = r.towers; r.etowers = b.towers; b.ecore = r.core; r.ecore = b.core;
+    M.views = [b, r]; M.b = b; M.r = r; spawnCamps(b); duelEnemies(M); return M;
+  }
+  function duelEnemies(M) { for (const V of M.views) { const F = V.foe; V.enemies = F.allies.filter(a => a.hp > 0); if (!F.hero.dead) V.enemies.push(F.hero); } }
+  function duelWave(M) { // rodada: soldados iguais pelas três rotas, dos dois lados, e o mesmo ouro para cada time
+    const n = ++M.wave, k = hpScale(n), cnt = 3 + Math.floor(n / 4), gold = DUEL.gold(n);
+    for (const V of M.views) { V.gold += gold; V.events.push({ k: 'wave', n, bonus: 0, duel: gold, per: cnt, lanes: [0, 1, 2], named: [] }); }
+    for (let L = 0; L < 3; L++) for (let i = 0; i < cnt; i++) for (const side of ['b', 'r']) M.sq.push({ at: M.t + 0.6 + i * 1.1, side, lane: LANE_ROUTES[L][n % 2], k, n });
+    spawnCamps(M.b); M.countdown = DUEL.every;
+  }
+  function duelSoldier(M, q) {
+    const V = M[q.side], L = LANES[q.lane], b = q.side === 'b'; if (V.allies.length >= 60) return; // shortcut: teto de soldados vivos por time para o desenho não pesar
+    const d = b ? L.len - 5 : 5, [x, y, a] = posAt(L, d);
+    V.allies.push({ id: M.nextId++, type: 'soldier', lane: q.lane, d, dir: b ? -1 : 1, x, y, ang: b ? a + Math.PI : a, hp: ALLY.hp * q.k, maxHp: ALLY.hp * q.k,
+      dmg: ALLY.dmg * (0.6 + 0.4 * q.k), speed: ALLY.speed, cd: 0, slow: 0, slowT: 0, stunT: 0, dealt: 0, kills: 0, wave: q.n, fighting: false });
+  }
+  function duelSoldiers(g, dt) { // soldados de um time: andam pela rota e lutam com o que for do outro time
+    for (const a of g.allies) {
+      if (a.hp <= 0) continue;
+      if (a.slowT > 0) { a.slowT -= dt; if (a.slowT <= 0) a.slow = 0; }
+      if (a.burnT > 0) { a.burnT -= dt; hurt(a.burnG || g.foe, a, a.burn * dt, 'magic', 0, a.burnSrc); if (a.hp <= 0) continue; }
+      if (a.stunT > 0) { a.stunT -= dt; a.fighting = false; continue; }
+      a.cd -= dt;
+      let tgt = null, bd = ALLY.range + 14;
+      for (const e of g.enemies) { if (e.hp <= 0 || e.dead) continue; const d = Math.hypot(e.x - a.x, e.y - a.y) - ENEMIES[e.type].r; if (d < bd) { bd = d; tgt = e; } }
+      if (!tgt) for (const t of g.etowers) if (Math.hypot(t.x - a.x, t.y - a.y) < 70) { tgt = t; break; }
+      if (!tgt && Math.hypot(g.ecore.x - a.x, g.ecore.y - a.y) < 70) tgt = g.ecore;
+      a.fighting = !!tgt;
+      if (tgt) {
+        a.ang = Math.atan2(tgt.y - a.y, tgt.x - a.x);
+        if (a.cd <= 0) { a.cd = ALLY.rate; if (tgt.ecore) hitECore(g, a.dmg); else if (tgt.etower) hitETower(g, tgt, a.dmg); else hurt(g, tgt, a.dmg, 'phys', 0, a); g.events.push({ k: 'aswing', id: a.id }); }
+        continue;
+      }
+      const L = LANES[a.lane]; a.d = Math.max(0, Math.min(L.len, a.d + a.dir * a.speed * (1 - a.slow) * dt));
+      const [x, y, ang] = posAt(L, a.d); a.x = x; a.y = y; a.ang = a.dir < 0 ? ang + Math.PI : ang;
+    }
+    g.allies = g.allies.filter(a => { if (a.hp > 0) return true; g.events.push({ k: 'allydown', x: a.x, y: a.y }); return false; });
+  }
+  function duelCore(g, dt) { // o Núcleo atira em quem chega perto: soldados primeiro, depois o campeão
+    if ((g.coreCd = (g.coreCd || 0) - dt) > 0) return;
+    const c = g.core, fh = g.foe.hero; let tgt = null, bd = CORE.erange;
+    for (const e of g.enemies) if (e.hp > 0 && !e.hero) { const d = Math.hypot(e.x - c.x, e.y - c.y); if (d < bd) { bd = d; tgt = e; } }
+    if (!tgt && !fh.dead && Math.hypot(fh.x - c.x, fh.y - c.y) < CORE.erange) tgt = fh;
+    if (!tgt) { g.coreCd = 0.2; return; }
+    g.coreCd = CORE.rate; g.coreSrc ||= { dealt: 0, kills: 0 };
+    hurt(g, tgt, 26 + 5 * g.wave, 'magic', 0, g.coreSrc);
+    g.events.push({ k: 'coreshot', foe: c.x > W / 2, x1: tgt.x, y1: tgt.y }); // foe: o tiro sai do portal
+  }
+  function stepDuel(M, dt) {
+    if (M.state !== 'play') return;
+    duelEnemies(M);
+    for (const V of M.views) stepHero(V, dt);
+    M.t += dt;
+    if ((M.countdown -= dt) <= 0) duelWave(M);
+    if (M.sq.length && M.sq.some(q => q.at <= M.t)) { const due = M.sq.filter(q => q.at <= M.t); M.sq = M.sq.filter(q => q.at > M.t); for (const q of due) duelSoldier(M, q); }
+    duelEnemies(M);
+    for (const V of M.views) duelSoldiers(V, dt);
+    for (const V of M.views) { stepNeutrals(V, dt); duelCore(V, dt); stepAbilities(V, dt); if (V.runeT > 0) V.runeT = Math.max(0, V.runeT - dt); stepTowers(V, dt); }
+    for (const V of M.views) stepShots(V, dt);
   }
 
   function step(g, dt) {
@@ -1412,7 +1495,7 @@ const SIM = (() => {
         for (const o of g.enemies) if (o.hp > 0 && o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= 90) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * E.heal);
         g.events.push({ k: 'heal', x: e.x, y: e.y });
       }
-      if (E.invader && (g.arena && g.arena.human && E.invader === g.arena.hero ? redStep(g, e, E, dt) : invaderAI(g, e, E, dt))) continue;
+      if (E.invader && invaderAI(g, e, E, dt)) continue;
       if (E.champ && champFight(g, e, E.champ, dt)) continue;
       if (g.arena && !E.flying) { // bloqueado por um soldado seu: luta com ele
         const a = g.allies.find(a => a.hp > 0 && Math.hypot(a.x - e.x, a.y - e.y) < E.r + 16);
@@ -1432,34 +1515,7 @@ const SIM = (() => {
     if (g.arena) stepArena(g, dt);
     stepAbilities(g, dt);
     if (g.runeT > 0) g.runeT = Math.max(0, g.runeT - dt);
-    for (const t of g.towers) {
-      t.cd -= dt; if (t.cd > 0) continue;
-      const S = stats(t), e = pick(g, t, S, TOWERS[t.type].air);
-      if (!e) { t.cd = 0; continue; }
-      const near = g.auraRate && !g.hero.dead && Math.hypot(g.hero.x - t.x, g.hero.y - t.y) <= 260 ? g.auraRate : 0;
-      fire(g, t, e, S); t.cd += S.rate / (1 + towerBuff(g, t, 'rate') + near);
-    }
-
-    for (const s of g.shots) {
-      if (s.k === 'cannon') {
-        s.t += dt;
-        if (s.t >= s.dur) {
-          s.done = true;
-          for (const e of g.enemies) if (e.hp > 0 && !ENEMIES[e.type].flying && Math.hypot(e.x - s.tx, e.y - s.ty) <= s.splash) {
-            hurt(g, e, s.dmg, 'phys', 0, s.src);
-            if (s.burn) { e.burn = s.burn; e.burnT = 3; e.burnSrc = s.src; }
-          }
-          g.events.push({ k: 'boom', x: s.tx, y: s.ty, r: s.splash });
-        }
-        continue;
-      }
-      const e = s.target; if (e.hp <= 0) { s.done = true; continue; }
-      const dx = e.x - s.x, dy = e.y - s.y, d = Math.hypot(dx, dy), mv = s.speed * dt;
-      s.ang = Math.atan2(dy, dx);
-      if (d <= mv + 5) { s.done = true; if (s.bld) e.ecore ? hitECore(g, s.dmg) : hitETower(g, e, s.dmg); else if (s.k === 'hero') heroHit(g, g.hero, e, s.dmg); else hurt(g, e, s.dmg, s.kind, s.pierce, s.src); g.events.push({ k: 'hit', x: e.x, y: e.y, kind: s.k }); }
-      else { s.x += dx / d * mv; s.y += dy / d * mv; }
-    }
-    g.shots = g.shots.filter(s => !s.done);
+    stepTowers(g, dt); stepShots(g, dt);
     g.enemies = g.enemies.filter(e => e.hp > 0);
 
     if (g.lives <= 0) { g.lives = 0; g.state = 'lost'; g.events.push({ k: 'lost' }); }
@@ -1469,7 +1525,7 @@ const SIM = (() => {
   return { BAL, W, H, BASE, SPAWN, MOUTH, LANES, LANE_ROUTES, LANE_NAMES, RIVER, CAMPS, SOCKETS, SOCK_BONUS, posAt, distTo, laneDist, ENEMIES, TOWERS, ORDER, TOWER_HP, HEROES, HERO_IDS, MAX_LVL, heroStats, xpTo,
     ITEMS, ITEM_SLOTS, TIERS, BUILDS, roleKey, buyPlan, suggest, owns, TALENTS, TALENT_BY_ID, talentTier, talentPending, buyItem, sellItem, pickTalent,
     roundGroups, roundLanes, hpScale, newGame, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
-    CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, RED, redOf, redOrder, redCast };
+    CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, newDuel, stepDuel, canBuild, DUEL };
 })();
 if (typeof module !== 'undefined') module.exports = SIM;
 </script>
@@ -2019,10 +2075,11 @@ function anim(o) {
   if (d > .02) o._mvT = .12; else o._mvT = Math.max(0, (o._mvT || 0) - fdt); // segura o passo um instante para não piscar
   return d;
 }
-function pickFrame(o, flying, stunned, size) { // qual pose mostrar agora
+function pickFrame(o, flying, stunned, size) {
+  const oid = typeof o.id === 'number' ? o.id : 3; // qual pose mostrar agora
   if (stunned) return 0;
   if (o._atk > 0) return o._atk > .5 ? 4 : 5;
-  if (flying) return Math.floor(time * 9 + o.id * .7) % 4;
+  if (flying) return Math.floor(time * 9 + oid * .7) % 4;
   if (!(o._mvT > 0)) return 0;
   const v = fdt ? Math.hypot(o.x - (o._vx ?? o.x), o.y - (o._vy ?? o.y)) / fdt : 0; o._vx = o.x; o._vy = o.y;
   o._fr = (o._fr || 0) + Math.min(11, Math.max(5, v / (size * .17))) * fdt; // passo acompanha a velocidade, entre 5 e 11 poses por segundo
@@ -2030,11 +2087,12 @@ function pickFrame(o, flying, stunned, size) { // qual pose mostrar agora
 }
 // corpo: passo com balanço e amassa-estica, respiração parado, investida ao golpear
 function bodyMotion(o, size, moved, flying, framed) {
+  const oid = typeof o.id === 'number' ? o.id : 3;
   let bob = 0, sx = 1, sy = 1, rot = 0, ox = 0, oy = 0; const m = framed ? 0 : 1;
-  if (flying) { const w = Math.sin(time * 9 + o.id); sy = 1 + w * .06 * m; sx = 1 - w * .03 * m; bob = -18 + Math.sin(time * 3 + o.id) * 4; rot = Math.sin(time * 2 + o.id) * .05 * m; }
+  if (flying) { const w = Math.sin(time * 9 + oid); sy = 1 + w * .06 * m; sx = 1 - w * .03 * m; bob = -18 + Math.sin(time * 3 + oid) * 4; rot = Math.sin(time * 2 + oid) * .05 * m; }
   else if (framed && o._mvT > 0) bob = Math.floor(o._fr || 0) % 2 ? -size * .025 : 0;
   else if (moved > .02) { const st = Math.sin(o._ph * 1.7 * Math.PI / 2); bob = -Math.abs(st) * size * .05; sy = 1 + Math.cos(o._ph * 2) * .045; sx = 1 - Math.cos(o._ph * 2) * .03; rot = st * .07; }
-  else sy = 1 + Math.sin(time * 3 + o.id) * .022;
+  else sy = 1 + Math.sin(time * 3 + oid) * .022;
   if (o._atk > 0) { const k = Math.sin((1 - o._atk) * Math.PI); ox = Math.cos(o.ang) * k * size * .14; oy = Math.sin(o.ang) * k * size * .07; sx *= 1 + k * .06 * m; sy *= 1 - k * .04 * m; rot += Math.sign(o._fx) * k * .1 * m; }
   return { bob, sx, sy, rot, ox, oy };
 }
@@ -2050,17 +2108,17 @@ function portrait(c, id, size, dim) {
 const ESIZE = { soldier: 48, scout: 44, siege: 56, griffin: 54, shaman: 48, golem: 50, shard: 28, vorna: 60, drask: 60, morbida: 60, colossus: 104, serpent: 94, boar: 66, stag: 72, wolf: 64, toad: 66 };
 const lift = e => ENEMIES[e.type].flying ? -16 + Math.sin(time * 4 + e.id) * 2 : 0;
 function drawEnemy(c, e) {
+  const eid = typeof e.id === 'number' ? e.id : 3; // o campeão do outro time tem nome no lugar do número
   const E = ENEMIES[e.type], size = ESIZE[e.type], stunned = e.stunT > 0, moved = anim(e);
   const framed = !!ANIM[AKEY[e.type] || e.type], M = bodyMotion(e, size, stunned ? 0 : moved, E.flying, framed), ly = E.flying ? M.bob : 0;
-  if (stunned) M.rot = Math.sin(time * 18 + e.id) * .08;
+  if (stunned) M.rot = Math.sin(time * 18 + eid) * .08;
   const born = Math.min(1, (time - e._t0) / .45), ease = 1 - (1 - born) ** 3; // surge do portal
   c.save(); c.translate(e.x, e.y);
   c.fillStyle = 'rgba(0,0,0,.32)'; c.beginPath(); c.ellipse(0, 1, size * .3 * (1 + ly / 120), size * .11 * (1 + ly / 120), 0, 0, Math.PI * 2); c.fill();
-  if (duelRed() && e === duelMe()) { c.strokeStyle = `rgba(255,190,90,${.7 + .25 * Math.sin(time * 3)})`; c.lineWidth = 2.5; c.beginPath(); c.ellipse(0, 4, 24, 10, 0, 0, Math.PI * 2); c.stroke(); } // quem comanda o vermelho acha o próprio campeão
-  if (E.champ || E.boss) { c.save(); c.globalCompositeOperation = 'lighter'; const r = size * (.7 + .06 * Math.sin(time * 4 + e.id)), au = c.createRadialGradient(0, -size * .4, 4, 0, -size * .4, r); au.addColorStop(0, E.boss ? 'rgba(255,140,60,.28)' : 'rgba(255,70,50,.3)'); au.addColorStop(1, 'rgba(255,40,30,0)'); c.fillStyle = au; circle(c, 0, -size * .4, r); c.fill(); c.restore(); }
+  if (E.champ || E.boss) { c.save(); c.globalCompositeOperation = 'lighter'; const r = size * (.7 + .06 * Math.sin(time * 4 + eid)), au = c.createRadialGradient(0, -size * .4, 4, 0, -size * .4, r); au.addColorStop(0, E.boss ? 'rgba(255,140,60,.28)' : 'rgba(255,70,50,.3)'); au.addColorStop(1, 'rgba(255,40,30,0)'); c.fillStyle = au; circle(c, 0, -size * .4, r); c.fill(); c.restore(); }
   drawSpr(c, e.type, M.ox, ly + (E.flying ? 0 : M.bob) + M.oy, size * (.8 + .2 * ease), { fx: e._fx, sx: M.sx, sy: M.sy, rot: M.rot, alpha: 1, flash: e._flash, frame: pickFrame(e, E.flying, stunned, size) });
   if (e.burnT > 0 && Math.random() < fdt * 25) fx.push({ k: 'p', add: true, x: e.x + (Math.random() - .5) * size * .4, y: e.y + ly - size * (.2 + Math.random() * .5), vx: (Math.random() - .5) * 20, vy: -60 - Math.random() * 40, col: Math.random() < .5 ? '255,150,50' : '255,90,30', s: 3, life: .45, max: .45 });
-  if (e.burnT > 0) { c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = `rgba(255,120,40,${.25 + .1 * Math.sin(time * 20 + e.id)})`; c.beginPath(); c.ellipse(0, ly - size * .4, size * .28, size * .42, 0, 0, Math.PI * 2); c.fill(); c.restore(); }
+  if (e.burnT > 0) { c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = `rgba(255,120,40,${.25 + .1 * Math.sin(time * 20 + eid)})`; c.beginPath(); c.ellipse(0, ly - size * .4, size * .28, size * .42, 0, 0, Math.PI * 2); c.fill(); c.restore(); }
   if (e.slow > 0) { c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = 'rgba(80,160,230,.28)'; c.beginPath(); c.ellipse(0, ly - size * .42, size * .3, size * .44, 0, 0, Math.PI * 2); c.fill(); c.restore(); }
   if (stunned) { c.fillStyle = '#ffe08a'; for (let i = 0; i < 3; i++) { const a2 = time * 6 + i * 2.1; circle(c, Math.cos(a2) * 11, ly - size * .95 + Math.sin(a2) * 4, 2.4); c.fill(); } }
   c.restore();
@@ -2071,7 +2129,7 @@ function drawBar(c, e) {
   c.fillStyle = 'rgba(5,5,5,.85)'; c.fillRect(x - 1.5, y - 1.5, w + 3, h + 3);
   const hg = c.createLinearGradient(0, y, 0, y + h); hg.addColorStop(0, '#f0735e'); hg.addColorStop(1, '#a3241c'); c.fillStyle = hg; c.fillRect(x, y, w * f, h);
   if (e.maxHp > 150) { c.fillStyle = 'rgba(0,0,0,.55)'; const step = e.maxHp > 1500 ? 500 : 100; for (let v = step; v < e.maxHp; v += step) c.fillRect(x + w * v / e.maxHp, y, 1, h); }
-  if (named) { c.font = '700 11px Cinzel, serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; const nm = duelRed() && e === duelMe() ? 'Você · ' + SIM.HEROES[duel.guest].name : E.name.split(',')[0]; c.strokeText(nm, e.x, y - 5); c.fillStyle = E.neutral ? '#c8f0a0' : E.champ ? '#ffb4a4' : '#f2c9a0'; c.fillText(nm, e.x, y - 5); }
+  if (named) { c.font = '700 11px Cinzel, serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; const nm = E.name.split(',')[0]; c.strokeText(nm, e.x, y - 5); c.fillStyle = E.neutral ? '#c8f0a0' : E.champ ? '#ffb4a4' : '#f2c9a0'; c.fillText(nm, e.x, y - 5); }
 }
 
 /* ---------- campeões jogáveis ---------- */
@@ -2209,7 +2267,7 @@ function drawMini() {
   const dot = (x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(M.x + x * k, M.y + y * k, r, 0, Math.PI * 2); c.fill(); };
   for (const m of g.neutrals) dot(m.x, m.y, d * 1.4, ENEMIES[m.type].neutral.buff ? '#ffe08a' : '#9be07a');
   for (const t of g.towers) dot(t.x, t.y, d, '#f0d58c');
-  if (g.arena) { for (const t of g.etowers) dot(t.x, t.y, d * 1.2, '#ff7a5a'); for (const a of g.allies) dot(a.x, a.y, d * .8, '#5ab4ff'); }
+  if (g.arena || g.duel) { for (const t of g.etowers) dot(t.x, t.y, d * 1.2, '#ff7a5a'); for (const a of g.allies) dot(a.x, a.y, d * .8, '#5ab4ff'); }
   for (const e of g.enemies) { const E = ENEMIES[e.type]; dot(e.x, e.y, E.boss || E.champ ? d * 1.9 : d, '#ff5a46'); }
   if (!g.hero.dead) dot(g.hero.x, g.hero.y, d * 1.7, '#7fd4ff');
   c.save(); c.beginPath(); c.rect(M.x, M.y, M.w, M.h); c.clip(); // o quadro da câmera pode passar da borda do mapa
@@ -2262,10 +2320,7 @@ function draw() {
   }
   if (selected) drawRange(c, selected.x, selected.y, SIM.stats(selected).range);
   else if (!buildType && hover) { const t = g.towers.find(t => Math.hypot(hover.x - t.x, hover.y - t.y) < 26); if (t) drawRange(c, t.x, t.y, SIM.stats(t).range); }
-  if (aiming && hover && duelRed()) { const e = duelMe(), A = SIM.RED[aiming]; if (e) { // prévia do golpe de quem comanda o vermelho
-    drawRange(c, e.x, e.y, A.range); const d = Math.hypot(hover.x - e.x, hover.y - e.y), k = Math.min(1, A.range / (d || 1));
-    c.strokeStyle = 'rgba(255,120,90,.9)'; c.lineWidth = 2; circle(c, e.x + (hover.x - e.x) * k, e.y + (hover.y - e.y) * k, A.r); c.stroke(); } }
-  else if (aiming && hover && !g.hero.dead) { // prévia da habilidade mirada
+  if (aiming && hover && !g.hero.dead) { // prévia da habilidade mirada
     const h = g.hero, A = SIM.heroStats(h)[aiming], col = HERO_LOOK[h.id].ring, a = Math.atan2(hover.y - h.y, hover.x - h.x);
     if (A.kind === 'line') { c.save(); c.globalAlpha = .3; c.strokeStyle = `rgb(${col})`; c.lineWidth = A.w * 2; c.lineCap = 'round'; c.beginPath(); c.moveTo(h.x, h.y); c.lineTo(h.x + Math.cos(a) * A.len, h.y + Math.sin(a) * A.len); c.stroke(); c.restore(); }
     else {
@@ -2283,12 +2338,12 @@ function draw() {
   { // área de cura do seu cristal: anel no chão, mais forte quando o campeão está dentro
     const h = g.hero, inF = !h.dead && h.atCore, R = SIM.CORE.healR;
     c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(110,235,165,${inF ? .6 : .22})`; c.lineWidth = inF ? 3 : 2; c.setLineDash([8, 12]); c.lineDashOffset = -time * 16;
-    c.beginPath(); c.arc(BASE.x, BASE.y, R, 0, Math.PI * 2); c.stroke(); if (inF) { c.fillStyle = 'rgba(110,235,165,.06)'; c.fill(); } c.restore();
+    const hm = g.home || BASE; c.beginPath(); c.arc(hm.x, hm.y, R, 0, Math.PI * 2); c.stroke(); if (inF) { c.fillStyle = 'rgba(110,235,165,.06)'; c.fill(); } c.restore();
     if (inF && !h._inF) fx.push({ k: 'text', txt: 'Cura do cristal', col: '#a8ffc8', x: h.x, y: h.y - 78, life: 1.4, max: 1.4, font: '700 14px Cinzel, serif' });
     h._inF = inF;
     if (inF && fdt && h.hp < SIM.heroStats(h).hp && Math.random() < fdt * 14) fx.push({ k: 'p', add: true, x: h.x + (Math.random() - .5) * 34, y: h.y - Math.random() * 20, vx: 0, vy: -70 - Math.random() * 60, col: '130,255,170', s: 2.6, life: .7, max: .7 });
   }
-  for (const z of g.zones) { // áreas das habilidades: anel no chão + efeito em laço
+  for (const z of g.foe ? [...g.zones, ...g.foe.zones] : g.zones) { // áreas das habilidades (no duelo, as do outro campeão também): anel no chão + efeito em laço
     const col = HERO_LOOK[z.hero].ring, a = Math.min(1, z.T / .4, (z.max - z.T) / .2 + .2), name = ABV[z.hero][z.slot];
     if (z.wall) {
       c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = .35 * a; c.strokeStyle = `rgb(${col})`; c.lineWidth = z.wall.w * 2; c.lineCap = 'round';
@@ -2306,9 +2361,9 @@ function draw() {
   for (const t of g.towers) ents.push([t.y, t.x, () => drawTower(c, t.type, t.lvl, t.x, t.y, t.ang, time, t.spec, t)]);
   for (const m of g.neutrals) ents.push([m.y, m.x, () => drawEnemy(c, m)]);
   for (const e of g.enemies) if (!ENEMIES[e.type].flying) ents.push([e.y, e.x, () => drawEnemy(c, e)]);
-  if (g.arena) {
+  if (g.arena || g.duel) {
     for (const a of g.allies) ents.push([a.y, a.x, () => { c.save(); c.strokeStyle = 'rgba(90,180,255,.8)'; c.lineWidth = 2; c.beginPath(); c.ellipse(a.x, a.y + 1, 13, 5.5, 0, 0, Math.PI * 2); c.stroke(); sprTint = 'ally'; drawEnemy(c, a); sprTint = null; c.restore(); }]);
-    for (const t of g.etowers) ents.push([t.y, t.x, () => { c.save(); c.fillStyle = 'rgba(255,60,40,.28)'; c.beginPath(); c.ellipse(t.x, t.y + 4, 34, 14, 0, 0, Math.PI * 2); c.fill(); sprTint = 'foe'; drawTower(c, t.type, t.lvl, t.x, t.y, t.ang, time, null, t); sprTint = null; c.restore(); }]);
+    for (const t of g.etowers) ents.push([t.y, t.x, () => { c.save(); c.fillStyle = 'rgba(255,60,40,.28)'; c.beginPath(); c.ellipse(t.x, t.y + 4, 34, 14, 0, 0, Math.PI * 2); c.fill(); sprTint = 'foe'; drawTower(c, t.type, t.lvl, t.x, t.y, t.ang, time, t.spec || null, t); sprTint = null; c.restore(); }]);
   }
   if (!g.hero.dead) ents.push([g.hero.y, g.hero.x, () => drawHero(c, g.hero, time)]);
   ents.push([BASE.y, BASE.x, () => drawCore(c)]);
@@ -2326,17 +2381,20 @@ function draw() {
   }
   ents.sort((a, b) => a[0] - b[0]); for (const [y, x, f] of ents) upright(c, x, y, f);
   for (const t of g.towers) upright(c, t.x, t.y, () => drawTowerBar(c, t));
-  if (g.arena) {
+  if (g.arena || g.duel) {
     for (const t of g.etowers) upright(c, t.x, t.y, () => { const w = 40, x = t.x - w / 2, y = t.y + 24, f = Math.max(0, t.hp / t.maxHp); c.fillStyle = 'rgba(5,5,5,.85)'; c.fillRect(x - 1.5, y - 1.5, w + 3, 7); c.fillStyle = '#e0503c'; c.fillRect(x, y, w * f, 4); });
     for (const a of g.allies) if (a.hp < a.maxHp) upright(c, a.x, a.y, () => { const w = 22, x = a.x - w / 2, y = a.y - 44, f = Math.max(0, a.hp / a.maxHp); c.fillStyle = 'rgba(5,5,5,.85)'; c.fillRect(x - 1, y - 1, w + 2, 5); c.fillStyle = '#4fb3e8'; c.fillRect(x, y, w * f, 3); });
-    const ec = g.ecore; upright(c, ec.x, ec.y, () => { const w = 120, x = SIM.MOUTH[0] - w / 2, y = SIM.MOUTH[1] - 150, f = Math.max(0, ec.hp / ec.maxHp);
-      c.fillStyle = 'rgba(5,5,5,.88)'; c.fillRect(x - 2, y - 2, w + 4, 12); c.fillStyle = '#d83c2c'; c.fillRect(x, y, w * f, 8);
-      c.font = '700 12px Cinzel, serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText('Núcleo do bot', SIM.MOUTH[0], y - 6); c.fillStyle = '#ffb4a4'; c.fillText('Núcleo do bot', SIM.MOUTH[0], y - 6); });
+    const coreBar = (co, label, foe) => upright(c, co.x, co.y, () => { // barra de vida de um Núcleo: o do portal fica no alto, o do cristal acima dele
+      const portal = co.x > W / 2, cx = portal ? SIM.MOUTH[0] : BASE.x, w = 120, x = cx - w / 2, y = portal ? SIM.MOUTH[1] - 150 : BASE.y - 165, f = Math.max(0, co.hp / co.maxHp);
+      c.fillStyle = 'rgba(5,5,5,.88)'; c.fillRect(x - 2, y - 2, w + 4, 12); c.fillStyle = foe ? '#d83c2c' : '#3fa0e0'; c.fillRect(x, y, w * f, 8);
+      c.font = '700 12px Cinzel, serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(label, cx, y - 6); c.fillStyle = foe ? '#ffb4a4' : '#a8dcff'; c.fillText(label, cx, y - 6); });
+    if (g.duel) { coreBar(g.core, 'Seu Núcleo', false); coreBar(g.ecore, 'Núcleo de ' + (nickOf(pvp.foeP) || 'seu adversário'), true); }
+    else coreBar(g.ecore, 'Núcleo do bot', true);
   }
   if (!g.hero.dead) for (const b of g.hero.buffs) { const h = g.hero; upright(c, h.x, h.y, () => vfxFrame(c, ABV[h.id][b.slot], h.x, h.y + 14, 130, Math.min(1, b.T / .5) * .85, 'bottom')); }
   if (selected) { c.save(); c.translate(selected.x, selected.y); c.strokeStyle = '#f0d58c'; c.lineWidth = 2; poly(c, 8, 28, Math.PI / 8); c.stroke(); c.restore(); }
 
-  for (const s of g.shots) { // projéteis
+  for (const s of g.foe ? [...g.shots, ...g.foe.shots] : g.shots) { // projéteis (no duelo, os do outro time também)
     c.save();
     if (s.k === 'cannon') { // bala em arco, com sombra no chão e rastro de fumaça
       const f = s.t / s.dur, gx = s.x0 + (s.tx - s.x0) * f, gy = s.y0 + 34 + (s.ty - s.y0 - 34) * f, x = gx, y = s.y0 + (s.ty - s.y0) * f - Math.sin(f * Math.PI) * (s.dur > 1 ? 130 : 75);
@@ -2498,8 +2556,11 @@ function burst(x, y, col, n, sp, s = 2.5, gr = 0) { for (let i = 0; i < n; i++) 
 function spark(x, y, col, n, sp, g = 0, w = 2) { for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = sp * (.4 + Math.random() * .6); fx.push({ k: 'spark', add: true, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g, col, w, life: .35 + Math.random() * .2, max: .55 }); } }
 function smoke(x, y, n, r, col = '80,74,70', al = .4) { for (let i = 0; i < n; i++) fx.push({ k: 'smoke', x: x + (Math.random() - .5) * r, y: y - Math.random() * 14, r: 7, grow: 24, col, al, vy: -14 - Math.random() * 10, vx: (Math.random() - .5) * 14, life: .8 + Math.random() * .6, max: 1.4 }); }
 const findUnit = id => g.enemies.find(e => e.id === id) || g.neutrals.find(m => m.id === id);
+const FOE_EV = new Set(['boom', 'lline', 'nova', 'zap', 'frost', 'hit', 'heal', 'ab', 'impact', 'slash', 'pop', 'trap', 'crit', 'revive', 'coreshot', 'build', 'upgrade', 'shot', 'hatk']);
 function drain() {
-  for (const ev of g.events) {
+  const foeEv = []; // no duelo: o que o outro time fez e aparece no mapa; ouro, nível e avisos dele ficam só na tela dele
+  if (g.foe) { for (const ev of g.foe.events) { if (!FOE_EV.has(ev.k)) continue; if (ev.k === 'hatk') { g.foe.hero._atk = 1; continue; } foeEv.push(ev.k === 'ab' ? { ...ev, foe: true, id: g.foe.hero.id } : ev); } g.foe.events.length = 0; }
+  for (const ev of foeEv.length ? [...g.events, ...foeEv] : g.events) {
     switch (ev.k) {
       case 'kill':
         if (ENEMIES[ev.type]?.invader) fx.push({ k: 'banner', txt: `${SIM.HEROES[ENEMIES[ev.type].invader].name} derrotado!`, sub: `+${ev.gold} de ouro`, life: 2.4, max: 2.4 }); {
@@ -2572,7 +2633,7 @@ function drain() {
       case 'impact': { const col = HERO_LOOK[ev.hero].ring; vfx('fogo', ev.x, ev.y + ev.r * .3, ev.r * 2.6, .9, { anchor: 'bottom' }); for (let i = 0; i < 3; i++) fx.push({ k: 'ring', add: true, flat: true, x: ev.x, y: ev.y, r: ev.r * (1 - i * .2), col, fill: i === 0, w: 5, life: .7 + i * .15, max: .7 + i * .15 }); smoke(ev.x, ev.y, 10, ev.r, '120,90,70', .35); spark(ev.x, ev.y - 10, col, 30, 300, 300, 2.5); shake = .9; sound.play('boom'); break; }
       case 'flee': fx.push({ k: 'text', txt: `${SIM.HEROES[ev.hero].name} está fugindo!`, col: '#ffd08a', x: ev.x, y: ev.y - 70, life: 1.6, max: 1.6, font: '700 14px Cinzel, serif' }); break;
       case 'escaped': fx.push({ k: 'banner', txt: `${SIM.HEROES[ev.hero].name} escapou`, sub: 'Voltou para o portal com pouca vida.', life: 2, max: 2 }); break;
-      case 'etowerdown': smoke(ev.x, ev.y, 10, 60); fx.push({ k: 'text', txt: `Torre do bot destruída +${ev.gold}`, col: '#ffe9a0', x: ev.x, y: ev.y - 50, life: 1.8, max: 1.8, font: '700 14px Cinzel, serif' }); shake = .4; sound.play('down'); break;
+      case 'etowerdown': smoke(ev.x, ev.y, 10, 60); fx.push({ k: 'text', txt: `Torre ${g.duel ? 'inimiga' : 'do bot'} destruída +${ev.gold}`, col: '#ffe9a0', x: ev.x, y: ev.y - 50, life: 1.8, max: 1.8, font: '700 14px Cinzel, serif' }); shake = .4; sound.play('down'); break;
       case 'botdown': fx.push({ k: 'banner', txt: `${SIM.HEROES[ev.hero].name} caiu!`, sub: `O campeão do bot renasce no portal em ${ev.t}s. Hora de empurrar.`, life: 2.4, max: 2.4 }); break;
       case 'botspawn': fx.push({ k: 'banner', txt: `${SIM.HEROES[ev.hero].name} voltou`, sub: 'O campeão do bot renasceu no portal.', warn: true, life: 1.8, max: 1.8 }); break;
       case 'order': { const u = findUnit(ev.id) || (g.ecore?.id === ev.id ? g.ecore : g.etowers?.find(t => t.id === ev.id)); if (u) fx.push({ k: 'ring', add: true, flat: true, x: u.x, y: u.y, r: 34, col: '255,70,50', w: 3, life: .45, max: .45 }); break; }
@@ -2597,6 +2658,7 @@ function drain() {
       case 'talent': fx.push({ k: 'ring', add: true, flat: true, x: ev.x, y: ev.y + 6, r: 60, col: '255,220,130', fill: true, w: 4, life: .8, max: .8 }); burst(ev.x, ev.y - 30, '255,225,140', 26, 150); sound.play('camp'); break;
       case 'wave': {
         sound.play('wave');
+        if (ev.duel) { fx.push({ k: 'banner', txt: `Rodada ${ev.n}`, sub: `${ev.per} soldados por rota saem de cada base · +${ev.duel} de ouro para cada time`, life: 2.6, max: 2.6 }); break; }
         const lanes = ev.lanes.map(l => SIM.LANE_NAMES[l].toLowerCase());
         const route = `Pela rota ${lanes.length > 1 ? lanes.slice(0, -1).join(', ') + ' e ' + lanes.slice(-1) : lanes[0]}`;
         const names = ev.named.map(n => n.split(',')[0]);
@@ -2626,7 +2688,7 @@ artReady.then(() => ORDER.forEach(type => { // ícones da loja com a arte pintad
   const ic = shopBtns[type].querySelector('canvas').getContext('2d'); ic.setTransform(1, 0, 0, 1, 0, 0); ic.clearRect(0, 0, 104, 104); ic.drawImage(im, 0, 0, 104, 104);
 }));
 const pctx = $('#portrait').getContext('2d');
-function drawPortrait() { if (duelRed()) portrait(pctx, duel.guest, 128, !duelMe()); else portrait(pctx, g.hero.id, 128, g.hero.dead); }
+function drawPortrait() { portrait(pctx, g.hero.id, 128, g.hero.dead); }
 
 function chooseBuild(type) {
   if (g.state === 'won' || g.state === 'lost') return;
@@ -2650,6 +2712,7 @@ function statRows(type, S, N) {
   return `<dl class="kv">${h}</dl>`;
 }
 function wavePreview() {
+  if (g.duel) return `<h3>Próxima: rodada ${g.wave + 1}</h3><p class="muted">${3 + Math.floor((g.wave + 1) / 4)} soldados por rota saem de cada base, e os dois times ganham o mesmo ouro. Torres só na sua metade do mapa.</p>`;
   if (g.wave >= g.maxWave) return '<h3>Últimas criaturas</h3><p class="muted">Não há mais rodadas. Segure o que resta.</p>';
   const n = g.wave + 1, agg = {};
   for (const [type, count] of SIM.roundGroups(n)) agg[type] = (agg[type] || 0) + count;
@@ -2691,6 +2754,7 @@ function refresh(force) {
     $('#b-sell').onclick = () => { SIM.sell(g, t); selected = null; refresh(); };
   } else if (selSock != null) {
     const B = SOCKETS[selSock].bonus;
+    if (!SIM.canBuild(g, selSock)) info.innerHTML = `<h3>Plataforma do adversário</h3><p>Fica na metade do mapa do outro time. Construa nas plataformas do seu lado.</p>`; else
     info.innerHTML = `<h3>${B === 'hill' ? 'Colina' : B === 'altar' ? 'Altar rúnico' : 'Plataforma livre'}</h3><p>${B === 'hill' ? 'Torre construída aqui ganha +20% de alcance. ' : B === 'altar' ? 'Torre construída aqui ganha +25% de dano. ' : ''}Escolha uma torre na barra ao lado para construir aqui.</p>${wavePreview()}`;
   } else if (buildType) {
     const D = TOWERS[buildType];
@@ -2698,8 +2762,7 @@ function refresh(force) {
       <p class="muted">No nível 4 vira ${D.specs.a.name} ou ${D.specs.b.name}.</p>
       <p class="muted">${g.gold >= D.levels[0].cost ? 'Clique numa plataforma livre para construir. Esc cancela.' : 'Ouro insuficiente. Abata inimigos, cace nos acampamentos ou venda uma torre.'}</p>`;
   } else if (aiming) {
-    if (duelRed()) info.innerHTML = `<h3>${SIM.RED[aiming].name}</h3><p>${SIM.RED[aiming].desc}</p><p class="muted">Clique no mapa para lançar. Esc cancela.</p>`;
-    else { const A = SIM.HEROES[g.hero.id][aiming]; info.innerHTML = `<h3>${A.name}</h3><p>${A.desc(SIM.heroStats(g.hero)[aiming])}</p><p class="muted">Clique no mapa para lançar. Esc cancela.</p>`; }
+    { const A = SIM.HEROES[g.hero.id][aiming]; info.innerHTML = `<h3>${A.name}</h3><p>${A.desc(SIM.heroStats(g.hero)[aiming])}</p><p class="muted">Clique no mapa para lançar. Esc cancela.</p>`; }
   } else {
     info.innerHTML = wavePreview() + (g.wave === 0 ? `<p class="muted">Clique numa plataforma de pedra e escolha uma torre. Colinas dão mais alcance e altares, mais dano. Clique num javali ou no cervo da mata para o seu campeão caçar.</p>` : '');
   }
@@ -2713,7 +2776,6 @@ function hudUpdate() {
   const label = done ? 'Última rodada' : g.wave === 0 ? 'Iniciar rodada 1' : `Rodada ${g.wave + 1} em ${Math.ceil(g.countdown)}s · +${bonus}`;
   if (bw.textContent !== label) bw.textContent = label;
   bw.disabled = done;
-  if (duelRed()) return redPanel();
   const h = g.hero, S = SIM.heroStats(h), D = SIM.HEROES[h.id];
   set('#h-name', D.name); set('#h-lvl', `${D.title} · nível ${h.lvl}`); for (const k of SIM.SLOTS) set('#' + k + '-name', D[k].name);
   if ($('#h-pas').dataset.h !== h.id + VFX_N()) { $('#h-pas').dataset.h = h.id + VFX_N(); $('#p-name').textContent = D.passive.name; $('#p-desc').textContent = `Passiva, ${D.passive.name}: ${D.passive.desc}`; abilityIcons(h.id); }
@@ -2760,7 +2822,7 @@ cv.addEventListener('pointerup', ev => {
   if (showMini && s.sx >= M.x && s.sx <= M.x + M.w && s.sy >= M.y && s.sy <= M.y + M.h) { centerOn((s.sx - M.x) / M.w * W, (s.sy - M.y) / M.h * H); return; } // minimapa: pula para lá
   const p = worldAt(ev);
   if (aiming) { SIM.cast(g, aiming, p.x, p.y); aiming = false; refresh(); return; }
-  const S = duelRed() ? null : sockAt(p); // quem comanda o vermelho não mexe em torres
+  const S = sockAt(p);
   if (S) {
     const t = SIM.towerAt(g, S.id);
     if (t) { selected = t; selSock = null; buildType = null; }
@@ -2828,7 +2890,7 @@ function openTalent() {
     <div class="talents">${SIM.TALENTS[tier].map(T => `<button class="talent" data-tal="${T.id}"><b>${nm(T)}</b><span>${T.desc(D)}</span></button>`).join('')}</div>
     <div class="row"><button id="m-close">Escolher depois <kbd>Esc</kbd></button></div></div>`;
   modal.hidden = false;
-  modal.querySelectorAll('[data-tal]').forEach(b => b.onclick = () => { SIM.pickTalent(g, b.dataset.tal); drain(); if (SIM.talentPending(g.hero)) openTalent(); else closeModal(); });
+  modal.querySelectorAll('[data-tal]').forEach(b => b.onclick = () => { SIM.pickTalent(g, b.dataset.tal); drain(); if (!duel.on && SIM.talentPending(g.hero)) openTalent(); else closeModal(); }); // no duelo o talento vale no turno seguinte
   $('#m-close').onclick = closeModal; modal.querySelector('[data-tal]').focus();
 }
 $('#b-shopi').onclick = () => openShop(); $('#b-sug').onclick = () => { if (!buySuggested()) openShop(SIM.suggest(g)?.id); }; $('#b-talent').onclick = openTalent;
@@ -2845,7 +2907,6 @@ function heroExtras() { // inventário, talentos escolhidos e bônus das caçada
 }
 
 function useAbility(k) { // habilidade com alvo: entra no modo de mira; sem alvo: lança na hora
-  if (duelRed()) { const e = duelMe(); if (!e || e['c' + k] > 0 || g.state !== 'play') return; aiming = aiming === k ? false : k; refresh(); return; }
   const h = g.hero; if (h.dead || h[k + 'cd'] > 0 || g.state !== 'play') return;
   if (!SIM.AIMED(SIM.heroStats(h)[k])) { SIM.cast(g, k); aiming = false; refresh(); return; }
   aiming = aiming === k ? false : k; buildType = null; selSock = null; refresh();
@@ -2865,7 +2926,6 @@ document.addEventListener('keydown', ev => {
   if (!overlay.hidden) { if (ev.key === 'Enter') overlay.querySelector('button.primary')?.click(); return; }
   const k = ev.key.toLowerCase();
   if (!modal.hidden) { if (k === 'g' && $('#m-sug')) return buySuggested(true); if (k === 'escape' || k === 'b' || k === 't') closeModal(); return; }
-  if (duelRed() && 'bgtnus12345'.includes(k)) return; // atalhos de loja, torres e rodada são só do azul
   if (k === 'b') return openShop();
   if (k === 'g') return buySuggested();
   if (k === 't') return openTalent();
@@ -2878,7 +2938,7 @@ document.addEventListener('keydown', ev => {
   else if (k === 'u' && selected) { SIM.upgrade(g, selected); refresh(); }
   else if (k === 's' && selected) { SIM.sell(g, selected); selected = null; refresh(); }
   else if (k.startsWith('arrow')) { ev.preventDefault(); held.add(k); }
-  else if (k === 'c') { const e = duelRed() ? duelMe() : g.hero; if (e) centerOn(e.x, e.y); }
+  else if (k === 'c') centerOn(g.hero.x, g.hero.y);
   else if (k === 'm') showMini = !showMini;
 });
 const held = new Set(); // setas seguradas movem a câmera
@@ -2895,7 +2955,7 @@ function newRun() {
   overlay.hidden = true; refresh(true); if (R3) centerOn(g.hero.x + 220, g.hero.y - 140); else centerOn(800, 860); // no 3D a vista é mais fechada: começa no campeão
 }
 function endGame() {
-  if (duel.on) { const blue = g.state === 'won'; return pvpEnd(blue === duel.host, blue === duel.host ? `O Núcleo ${blue ? 'vermelho' : 'azul'} caiu.` : 'Seu Núcleo caiu.'); }
+  if (duel.on) return pvpEnd(g.state === 'won', g.state === 'won' ? `O Núcleo de ${nickOf(pvp.foeP) || 'seu adversário'} caiu.` : 'Seu Núcleo caiu.');
   if (pvp.active) return pvpEnd(false, 'Seu Núcleo caiu.');
   if (g.arena) { const won = g.state === 'won', m = Math.floor(g.t / 60);
     showOverlay(`<h2>${won ? 'Vitória!' : 'Derrota'}</h2><div class="rule"></div><p>${won ? `O Núcleo do bot caiu em ${m} min, na rodada ${g.wave}.` : `Seu Núcleo caiu na rodada ${g.wave}, depois de ${m} min.`} ${SIM.HEROES[g.hero.id].name} chegou ao nível ${g.hero.lvl}.</p><div class="row"><button class="primary" id="o-again">Voltar</button></div>`);
@@ -3087,7 +3147,7 @@ function pvpEnd(won, why) {
   if (pvp.ended) return; pvp.ended = true; pvpSync(true);
   const title = won === true ? 'Vitória!' : won === false ? 'Derrota' : 'Partida encerrada';
   setTimeout(() => pvpLeave(), 1500);
-  showOverlay(`<h2>${title}</h2><div class="rule"></div><p>${why}</p><p class="note">Você chegou à rodada ${g.wave} com ${SIM.HEROES[duelRed() ? duel.guest : g.hero.id].name}.</p><div class="row"><button class="primary" id="o-again">Voltar</button></div>`);
+  showOverlay(`<h2>${title}</h2><div class="rule"></div><p>${why}</p><p class="note">Você chegou à rodada ${g.wave} com ${SIM.HEROES[g.hero.id].name}.</p><div class="row"><button class="primary" id="o-again">Voltar</button></div>`);
   $('#o-again').onclick = () => showSelect();
 }
 function pvpLeave() {
@@ -3098,7 +3158,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v42'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v43'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
@@ -3192,12 +3252,11 @@ function salaRoom(conn, me, foe, host) { // imita a sala do Claude só no que o 
 }
 $('#b-pvp').onclick = () => { if (pvp.active) return; pvpRender(); $('#d-pvp').showModal(); };
 
-/* ---------- duelo no mesmo mapa (sala por código): os dois computadores rodam a MESMA partida, passo a passo, e trocam só os comandos.
-   Quem criou a sala é o azul e joga a arena inteira; quem entrou comanda o campeão vermelho. A simulação é exata e sem sorteio,
-   então comandos iguais no mesmo passo dão a mesma partida nos dois lados. ---------- */
-const TICK = 1 / 30, TPT = 2, DUEL_BLUE = ['place', 'upgrade', 'sell', 'buyItem', 'sellItem', 'pickTalent', 'callWave'], SIM0 = {}; // 2 passos por turno = 67 ms
+/* ---------- duelo no mesmo mapa (sala por código): dois times iguais, o azul (quem criou a sala) e o vermelho (quem entrou).
+   Os dois computadores rodam a MESMA partida, passo a passo, e trocam só os comandos; cada um vê a partida do ponto de vista do próprio time.
+   A simulação é exata e sem sorteio, então comandos iguais no mesmo passo dão a mesma partida nos dois lados. ---------- */
+const TICK = 1 / 30, TPT = 2, DUEL_CMDS = ['place', 'upgrade', 'sell', 'buyItem', 'sellItem', 'pickTalent', 'cast', 'orderAt', 'callWave'], SIM0 = {}; // 2 passos por turno = 67 ms
 let duel = { on: false, wait: false };
-const duelRed = () => duel.on && !duel.host, duelMe = () => SIM.redOf(g);
 const duelSend = m => { try { sala2.conn?.send({ duel: m }); } catch {} };
 function duelReset() { duel = { on: false, wait: false, host: !!sala2.host, foeHero: null, guest: null, go: null, rtt: Infinity, t0: 0, delay: 4, tick: 0, acc: 0, sent: -1, got: -1, pend: [], mine: {}, theirs: {}, hash: {}, foeHash: {}, hashOut: null, stall: 0, bad: false }; }
 function duelStart() { // os dois chegam aqui ao fim da contagem; a partida só anda depois da largada de quem criou a sala
@@ -3220,42 +3279,40 @@ function duelGo() { // só quem criou a sala: mede a demora da ligação, escolh
 }
 function duelBegin(go) {
   if (duel.on || !go || !SIM.HERO_IDS.includes(go.a) || !SIM.HERO_IDS.includes(go.b)) return;
-  duel.on = true; duel.wait = false; duel.delay = Math.max(2, Math.min(12, go.d | 0)); duel.guest = go.b;
-  for (const k of [...DUEL_BLUE, 'cast', 'orderAt']) { SIM0[k] = SIM0[k] || SIM[k]; SIM[k] = (g2, ...a) => g2 === g && duel.on ? duelCmd(k, a) : SIM0[k](g2, ...a); }
-  const mine = heroId; heroId = go.a; newRun(); heroId = mine; SIM.startArena(g, 'normal', go.b); SIM0.callWave(g); // a partida é a do azul e já começa valendo, igual nos dois lados
+  duel.on = true; duel.wait = false; duel.delay = Math.max(2, Math.min(12, go.d | 0));
+  for (const k of DUEL_CMDS) { SIM0[k] = SIM0[k] || SIM[k]; SIM[k] = (g2, ...a) => g2 === g && duel.on ? duelCmd(k, a) : SIM0[k](g2, ...a); }
+  newRun(); duel.M = SIM.newDuel(go.a, go.b); g = duel.host ? duel.M.b : duel.M.r; // a partida é uma só; cada um joga com o seu time
   speed = 1; $('#pvpbar').hidden = false; $('#packs').hidden = true; $('#b-speed').disabled = $('#b-pause').disabled = true;
-  document.body.classList.toggle('red', !duel.host); $('#h-pas').dataset.h = '';
-  if (!duel.host) centerOn(SIM.SPAWN.x - 380, SIM.SPAWN.y + 260);
-  const foe = nickOf(pvp.foeP) || 'O adversário', red = SIM.HEROES[go.b].name;
-  salaLog(`mesmo mapa: você é o ${duel.host ? 'azul' : 'vermelho'}, folga ${Math.round(duel.delay * TPT * TICK * 1000)} ms${Number.isFinite(duel.rtt) ? ', ida e volta ' + Math.round(duel.rtt) + ' ms' : ''}`);
-  fx.push({ k: 'banner', txt: duel.host ? 'Você é o azul' : 'Você é o vermelho', sub: duel.host ? `${foe} comanda ${red}. Defenda seu Núcleo e derrube o Núcleo vermelho.` : `Você comanda ${red}: clique anda e ataca, Q W R são seus golpes. Derrube o Núcleo azul.`, life: 5, max: 5 });
+  document.body.classList.add('duel'); $('#h-pas').dataset.h = ''; invSig = '';
+  centerOn(g.hero.x + (duel.host ? 220 : -220), g.hero.y + (duel.host ? -140 : 140));
+  const foe = nickOf(pvp.foeP) || 'seu adversário';
+  salaLog(`mesmo mapa: você é o time ${duel.host ? 'azul' : 'vermelho'}, folga ${Math.round(duel.delay * TPT * TICK * 1000)} ms${Number.isFinite(duel.rtt) ? ', ida e volta ' + Math.round(duel.rtt) + ' ms' : ''}`);
+  fx.push({ k: 'banner', txt: `Você é o time ${duel.host ? 'azul' : 'vermelho'}`, sub: `${SIM.HEROES[g.hero.id].name} contra ${SIM.HEROES[g.foe.hero.id].name}, de ${foe}. Os dois times têm as mesmas armas: torres, loja, talentos e soldados. Na sua tela, o seu time aparece em azul.`, life: 6, max: 6 });
   refresh(true); pvpPresence();
 }
 function duelStop() { // fim do duelo: devolve as funções da simulação e a tela ao normal
-  duel.on = duel.wait = false; for (const k in SIM0) SIM[k] = SIM0[k]; document.body.classList.remove('red'); $('#h-pas').dataset.h = '';
+  duel.on = duel.wait = false; for (const k in SIM0) SIM[k] = SIM0[k]; document.body.classList.remove('duel'); $('#h-pas').dataset.h = '';
 }
 function duelCmd(k, a) { // um comando meu: entra na fila e só vale daqui a alguns turnos, no mesmo passo nos dois computadores
+  if (k === 'callWave') return false; // no duelo as rodadas têm hora marcada para os dois
   const r = v => v == null ? null : Math.round(v); let c;
-  if (!duel.host) c = k === 'orderAt' ? ['ro', r(a[0]), r(a[1])] : k === 'cast' && a[1] != null ? ['rc', a[0], r(a[1]), r(a[2])] : null;
-  else if (k === 'upgrade' || k === 'sell') c = [k, a[0]?.id, a[1] ?? null];
+  if (k === 'upgrade' || k === 'sell') c = [k, a[0]?.id, a[1] ?? null];
   else if (k === 'cast') c = [k, a[0], r(a[1]), r(a[2])];
   else if (k === 'orderAt') c = [k, r(a[0]), r(a[1])];
   else c = [k, ...a.slice(0, 2)];
-  if (c && duel.pend.length < 12) duel.pend.push(c);
-  return !!c;
+  if (duel.pend.length < 12) duel.pend.push(c);
+  return true;
 }
-function duelExec(c, blue) { // roda um comando, meu ou do outro: só a lista conhecida de cada lado, com os valores conferidos (o que vem do outro é dado, não ordem)
-  if (!Array.isArray(c)) return; const [k, a, b, d] = c, num = v => typeof v === 'number' && isFinite(v), tw = () => g.towers.find(t => t.id === a);
+function duelExec(c, V) { // roda um comando de um time, no ponto de vista dele; o que vem do outro computador é dado conferido, não ordem
+  if (!Array.isArray(c)) return; const [k, a, b, d] = c, num = v => typeof v === 'number' && isFinite(v), tw = () => V.towers.find(t => t.id === a);
   try {
-    if (!blue) { if (k === 'ro' && num(a) && num(b)) SIM.redOrder(g, a, b); else if (k === 'rc' && SIM.SLOTS.includes(a) && num(b) && num(d)) SIM.redCast(g, a, b, d); return; }
-    if (k === 'place') { if (num(a) && typeof b === 'string') SIM0.place(g, a, b); }
-    else if (k === 'upgrade') { const t = tw(); if (t) SIM0.upgrade(g, t, b === 'a' || b === 'b' ? b : undefined); }
-    else if (k === 'sell') { const t = tw(); if (t) SIM0.sell(g, t); }
+    if (k === 'place') { if (num(a) && typeof b === 'string' && Object.hasOwn(SIM.TOWERS, b)) SIM0.place(V, a, b); }
+    else if (k === 'upgrade') { const t = tw(); if (t) SIM0.upgrade(V, t, b === 'a' || b === 'b' ? b : undefined); }
+    else if (k === 'sell') { const t = tw(); if (t) SIM0.sell(V, t); }
     else if (k === 'mode') { const t = tw(); if (t && typeof b === 'string' && Object.hasOwn(MODES, b)) t.mode = b; }
-    else if (k === 'buyItem' || k === 'sellItem' || k === 'pickTalent') { if (typeof a === 'string' || num(a)) SIM0[k](g, a); }
-    else if (k === 'callWave') SIM0.callWave(g);
-    else if (k === 'cast') { if (SIM.SLOTS.includes(a)) { if (b == null) SIM0.cast(g, a); else if (num(b) && num(d)) SIM0.cast(g, a, b, d); } }
-    else if (k === 'orderAt') { if (num(a) && num(b)) SIM0.orderAt(g, a, b); }
+    else if (k === 'buyItem' || k === 'sellItem' || k === 'pickTalent') { if (typeof a === 'string' || num(a)) SIM0[k](V, a); }
+    else if (k === 'cast') { if (SIM.SLOTS.includes(a)) { if (b == null) SIM0.cast(V, a); else if (num(b) && num(d)) SIM0.cast(V, a, b, d); } }
+    else if (k === 'orderAt') { if (num(a) && num(b)) SIM0.orderAt(V, a, b); }
   } catch (err) { console.warn('comando recusado', k, err); }
 }
 function duelStep(dt) { // anda a partida em passos fixos; cada turno só roda quando os comandos do outro para ele já chegaram
@@ -3266,12 +3323,12 @@ function duelStep(dt) { // anda a partida em passos fixos; cada turno só roda q
       while (duel.sent < T + duel.delay) { const s = ++duel.sent; if (duel.pend.length) { duel.mine[s] = duel.pend; duel.pend = []; } duelPacket(s); }
       if (duel.got < T) { duel.stall += dt; duel.acc = Math.min(duel.acc, TICK); return; }
       const mine = duel.mine[T] || [], theirs = duel.theirs[T] || [];
-      for (const c of duel.host ? mine : theirs) duelExec(c, true);
-      for (const c of duel.host ? theirs : mine) duelExec(c, false);
+      for (const c of duel.host ? mine : theirs) duelExec(c, duel.M.b); // sempre azul primeiro, nos dois computadores
+      for (const c of duel.host ? theirs : mine) duelExec(c, duel.M.r);
       delete duel.mine[T - 60]; delete duel.theirs[T];
       if (T % 30 === 0) duelHash(T);
     }
-    SIM.step(g, TICK); duel.tick++; duel.acc -= TICK; duel.stall = 0;
+    SIM.stepDuel(duel.M, TICK); duel.tick++; duel.acc -= TICK; duel.stall = 0;
   }
 }
 function duelPacket(s) { // cada pacote repete os comandos dos últimos 4 s: se um se perder no caminho, o seguinte cobre
@@ -3291,9 +3348,9 @@ function duelRecv(m) { // recado do outro lado: dado a conferir, nunca ordem
     if (Array.isArray(m.h) && Number.isInteger(m.h[0])) { duel.foeHash[m.h[0]] = m.h[1]; duelCompare(m.h[0]); }
   }
 }
-function duelHash(T) { // retrato barato da partida neste turno, para saber se os dois lados seguem iguais
-  let v = g.t * 30 + g.gold * 7 + g.lives * 131 + g.enemies.length * 17 + g.allies.length * 29 + g.towers.length * 53 + g.hero.x + g.hero.y * 3 + g.hero.hp;
-  for (const e of g.enemies) v += e.x * 2 + e.y + e.hp;
+function duelHash(T) { // retrato barato da partida neste turno (dos dois times), para saber se os dois computadores seguem iguais
+  const M = duel.M; let v = M.t * 30 + M.wave * 7;
+  for (const V of M.views) { const h = V.hero; v += V.gold * 7 + V.core.hp * 3 + V.allies.length * 29 + V.towers.length * 53 + h.x + h.y * 3 + h.hp * 5 + h.lvl * 101; for (const a of V.allies) v += a.x * 2 + a.y + a.hp; }
   duel.hash[T] = Math.round(v) % 1000003; duel.hashOut = [T, duel.hash[T]]; delete duel.hash[T - 400]; delete duel.foeHash[T - 400]; duelCompare(T);
 }
 function duelCompare(T) { if (duel.hash[T] != null && duel.foeHash[T] != null && duel.hash[T] !== duel.foeHash[T]) duelBad(`os dois lados ficaram diferentes no turno ${T}`); }
@@ -3301,24 +3358,10 @@ function duelBad(why) { // shortcut: só avisa; não há conserto no meio da par
   if (duel.bad) return; duel.bad = true; salaLog('fora de sincronia: ' + why);
   fx.push({ k: 'banner', txt: 'Partida fora de sincronia', sub: 'Os dois lados podem estar vendo coisas diferentes. Comecem outra partida.', life: 6, max: 6 });
 }
-function duelBar() { // faixa de cima: como está o outro lado
-  const c = g.ecore, R = g.arena, e = duelMe(), h = g.hero, pct = Math.ceil(c.hp / c.maxHp * 100), wait = duel.stall > 1.2 ? ' · esperando o outro jogador…' : '', put = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
-  put('#foe-nick', nickOf(pvp.foeP));
-  if (duel.host) { put('#foe-hero', `(${SIM.HEROES[R.hero].name}${e ? ' nv ' + e.lvl : R.respawnAt != null ? ', renasce em ' + Math.max(0, Math.ceil(R.respawnAt - g.t)) + 's' : ''})`);
-    $('#foe-core').style.width = pct + '%'; put('#foe-txt', `Núcleo vermelho ${pct}% · torres ${g.etowers.length}${wait}`); }
-  else { put('#foe-hero', `(${SIM.HEROES[h.id].name} nv ${h.lvl}${h.dead ? ', renasce em ' + Math.ceil(h.respawn) + 's' : ''})`);
-    $('#foe-core').style.width = (g.lives / g.maxLives * 100) + '%'; put('#foe-txt', `Núcleo azul ${g.lives}/${g.maxLives} · seu Núcleo ${pct}%${wait}`); }
-}
-function redPanel() { // painel do campeão para quem comanda o vermelho
-  const e = duelMe(), R = g.arena, D = SIM.HEROES[duel.guest], put = (id, v) => { const el = $(id); if (el.textContent !== String(v)) el.textContent = v; };
-  put('#h-name', D.name); put('#h-lvl', `Lado vermelho · nível ${e ? e.lvl : '-'}`);
-  put('#h-hp', e ? `Vida ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` : `Caído · renasce em ${Math.max(0, Math.ceil((R.respawnAt ?? g.t) - g.t))}s`);
-  $('#h-hpbar').style.width = (e ? e.hp / e.maxHp * 100 : 0) + '%'; $('#h-xp').style.width = '0%';
-  if ($('#h-pas').dataset.h !== 'red' + duel.guest + VFX_N()) { $('#h-pas').dataset.h = 'red' + duel.guest + VFX_N(); abilityIcons(duel.guest); }
-  for (const k of SIM.SLOTS) { const A = SIM.RED[k], cd = e ? e['c' + k] || 0 : 0;
-    put('#' + k + '-name', A.name); put('#' + k + '-desc', `${A.name}: ${A.desc} Recarga ${A.cd}s.`);
-    $('#' + k + '-cd').style.setProperty('--p', !e ? 1 : cd > 0 ? cd / A.cd : 0); put('#' + k + '-cd', e && cd > 0 ? Math.ceil(cd) : '');
-    $('#b-' + k).setAttribute('aria-pressed', String(aiming === k)); }
+function duelBar() { // faixa de cima: como está o outro time
+  const F = g.foe, fh = F.hero, pct = Math.ceil(F.core.hp / F.core.maxHp * 100), wait = duel.stall > 1.2 ? ' · esperando o outro jogador…' : '', put = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
+  put('#foe-nick', nickOf(pvp.foeP)); put('#foe-hero', `(${SIM.HEROES[fh.id].name} nv ${fh.lvl}${fh.dead ? ', renasce em ' + Math.max(0, Math.ceil(fh.respawn)) + 's' : ''})`);
+  $('#foe-core').style.width = pct + '%'; put('#foe-txt', `Núcleo ${pct}% · torres ${F.towers.length} · rodada ${g.wave + 1} em ${Math.max(0, Math.ceil(g.countdown))}s${wait}`);
 }
 
 /* ---------- laço principal ---------- */

@@ -1,56 +1,81 @@
-// Duelo no mesmo mapa, só as regras (sem navegador): o campeão vermelho obedece a comandos, e a mesma lista de comandos dá a mesma partida.
+// Duelo no mesmo mapa, só as regras (sem navegador): os dois times têm as mesmas armas, e a mesma lista de comandos dá a mesma partida.
 // Uso: node testes/test_duelo.js index.html   (ou bastiao.html)
 const fs = require('fs'), assert = require('assert');
 const html = fs.readFileSync(process.argv[2], 'utf8');
 const SIM = new Function('module', html.match(/<script id="sim">([\s\S]*?)<\/script>/)[1] + ';return SIM')(undefined);
-const DT = 1 / 30, run = (g, s) => { for (let i = 0; i < Math.round(s / DT); i++) SIM.step(g, DT); };
-const novo = () => { const g = SIM.newGame('brann'); SIM.startArena(g, 'normal', 'varek'); SIM.callWave(g); return g; };
+const DT = 1 / 30, run = (M, s) => { for (let i = 0; i < Math.round(s / DT); i++) SIM.stepDuel(M, DT); };
+const novo = (a = 'brann', b = 'varek') => SIM.newDuel(a, b);
 
-{ // nasce no portal e fica parado: sem comando, não anda sozinho
-  const g = novo(); assert(g.arena.human && g.arena.hero === 'varek', 'arena com campeão vermelho humano');
-  run(g, 7); const e = SIM.redOf(g); assert(e, 'campeão vermelho no mapa depois de 6 s');
-  const x0 = e.x, y0 = e.y; run(g, 3); assert(Math.hypot(e.x - x0, e.y - y0) < 1, 'parado sem comando');
-  // anda para onde mandam
-  SIM.redOrder(g, x0 - 300, y0 + 200); run(g, 0.5); const d1 = Math.hypot(e.x - (x0 - 300), e.y - (y0 + 200)); assert(d1 < 350, 'andou na direção do clique'); run(g, 8);
-  assert(Math.hypot(e.x - (x0 - 300), e.y - (y0 + 200)) < 4 && e.tx == null, 'chegou e parou');
+{ // começo igual para os dois: mesmo ouro, mesmo Núcleo, nenhuma torre pronta, campeão de verdade em cada base
+  const M = novo(), { b, r } = M;
+  assert(b.gold === r.gold && b.core.hp === r.core.hp && b.lives === 20 && r.lives === 20, 'mesmo ouro e mesmo Núcleo');
+  assert(!b.towers.length && !r.towers.length, 'ninguém começa com torre');
+  assert(b.hero.id === 'brann' && r.hero.id === 'varek' && r.hero.lvl === 1 && r.hero.items && r.hero.talents, 'os dois são campeões completos');
+  run(M, 40); assert(M.wave >= 1 && b.allies.length && r.allies.length, 'os dois times ganham soldados');
+  assert(!r.towers.length, 'o vermelho não constrói torre sozinho');
+  const half = { b: 0, r: 0 }; for (const S of SIM.SOCKETS) { if (SIM.canBuild(b, S.id)) half.b++; if (SIM.canBuild(r, S.id)) half.r++; }
+  assert(Math.abs(half.b - half.r) <= 2 && half.b + half.r === SIM.SOCKETS.length, 'plataformas divididas meio a meio: ' + JSON.stringify(half));
 }
-{ // golpes: dano e atordoamento no campeão azul, recarga, investida
-  const g = novo(); run(g, 7); const e = SIM.redOf(g), h = g.hero;
-  e.x = h.x + 150; e.y = h.y; const hp0 = h.hp;
-  assert(SIM.redCast(g, 'q', h.x, h.y) === true, 'Q saiu'); assert(h.hp < hp0 && h.stunT > 0, 'Q feriu e atordoou o azul');
-  assert(SIM.redCast(g, 'q', h.x, h.y) === false, 'Q em recarga não sai de novo');
-  const x1 = e.x; assert(SIM.redCast(g, 'w', e.x + 1000, e.y) === true && Math.abs(e.x - x1 - SIM.RED.w.range) < 1, 'W salta até o limite do alcance');
-  assert(SIM.redCast(g, 'x', 0, 0) === false && SIM.redCast(g, 'r', NaN, 0) === false, 'comando inválido é recusado');
+{ // torres: cada um constrói só na sua metade, e a plataforma ocupada não aceita a do outro
+  const M = novo(), { b, r } = M; b.gold = r.gold = 5000;
+  const minha = S => SIM.canBuild(r, S.id), Sr = SIM.SOCKETS.find(minha), Sb = SIM.SOCKETS.find(S => !minha(S));
+  assert(SIM.place(r, Sr.id, 'cannon'), 'vermelho constrói na metade dele'); assert(!SIM.place(r, Sb.id, 'cannon'), 'vermelho não constrói na metade azul');
+  assert(!SIM.place(b, Sr.id, 'sentinel'), 'azul não constrói em cima da torre vermelha');
+  const t = r.towers[0]; assert(SIM.upgrade(r, t) && t.lvl === 1, 'vermelho melhora a torre dele');
+  assert(b.etowers.includes(t), 'para o azul, é torre inimiga');
 }
-{ // ataca o que foi marcado: o campeão azul e o Núcleo azul
-  const g = novo(); run(g, 7); const e = SIM.redOf(g), h = g.hero;
-  h.x = 1000; h.y = 700; e.x = h.x + 60; e.y = h.y; // longe do cristal azul, que cura o campeão
-  e.x = h.x + 60; e.y = h.y; SIM.redOrder(g, h.x, h.y - 22); assert(e.aim === 'hero', 'clique no campeão azul marca ele');
-  const hp0 = h.hp; run(g, 2.5); assert(h.hp < hp0, 'bateu no campeão azul');
-  h.dead = true; h.respawn = 99; e.hp = e.maxHp = 1e6; // tira o azul da frente e deixa o vermelho de pé sob o tiro do cristal
-  SIM.redOrder(g, SIM.BASE.x, SIM.BASE.y - 60); assert(e.aim === 'core', 'clique no Núcleo azul marca ele');
-  const l0 = g.lives; run(g, 25); assert(g.lives < l0, 'o Núcleo azul perdeu vidas: ' + l0 + ' -> ' + g.lives);
+{ // campeão contra campeão: dano dos dois lados, morte, prêmio de quem matou e renascimento na própria base
+  const M = novo(), { b, r } = M, hb = b.hero, hr = r.hero;
+  hb.x = hr.x = 1100; hb.y = 700; hr.y = 760; const b0 = hb.hp, r0 = hr.hp;
+  run(M, 3); assert(hr.hp < r0, 'azul acerta o vermelho'); assert(hb.hp < b0, 'vermelho acerta o azul');
+  const g0 = b.gold, x0 = hb.xp, l0 = hb.lvl; hr.hp = 1; b.events.length = r.events.length = 0; run(M, 2);
+  assert(hr.dead && b.gold > g0 && (hb.xp > x0 || hb.lvl > l0), 'vermelho caiu e o azul ganhou ouro e experiência');
+  assert(r.events.some(e => e.k === 'herodown') && b.events.some(e => e.k === 'kill' && e.type === 'inv_varek'), 'cada um ficou sabendo');
+  run(M, 11); assert(!hr.dead && Math.hypot(hr.x - r.heroHome.x, hr.y - r.heroHome.y) < 1, 'vermelho renasceu na base dele');
 }
-{ // cai e renasce no portal
-  const g = novo(); run(g, 7); const e = SIM.redOf(g); SIM.hurt(g, e, 1e9, 'phys'); run(g, 1);
-  assert(!SIM.redOf(g), 'caiu'); run(g, g.arena.A.respawn + 1); assert(SIM.redOf(g), 'renasceu');
+{ // habilidades do próprio campeão contra o outro campeão
+  const M = novo('kaela', 'ragna'), { b, r } = M;
+  r.hero.x = b.hero.x + 150; r.hero.y = b.hero.y; const hp0 = r.hero.hp;
+  assert(SIM.cast(b, 'q', r.hero.x, r.hero.y), 'Q da Kaela saiu'); run(M, 0.1); assert(r.hero.hp < hp0, 'Q da Kaela feriu a Ragna');
+  b.hero.x = r.hero.x - 60; b.hero.y = r.hero.y; const hp1 = b.hero.hp;
+  assert(SIM.cast(r, 'q', b.hero.x, b.hero.y), 'Q da Ragna saiu'); run(M, 0.2); assert(b.hero.hp < hp1, 'Q da Ragna feriu a Kaela');
 }
-{ // mesma lista de comandos, mesma partida (é disso que a sincronia entre os dois computadores depende)
-  const jogo = () => { const g = novo(), S = SIM.SOCKETS.filter(S => Math.hypot(S.x - SIM.BASE.x, S.y - SIM.BASE.y) < 700);
+{ // cura na própria base: o cristal cura o azul e o portal cura o vermelho
+  const M = novo(), h = M.r.hero; h.hp = 50; h.lastHit = -99; run(M, 3); assert(h.hp > 150, 'vermelho se cura na base dele: ' + Math.round(h.hp));
+  const M2 = novo(), h2 = M2.b.hero; h2.x = M2.r.heroHome.x; h2.y = M2.r.heroHome.y + 200; h2.hp = 100; h2.lastHit = -99; run(M2, 1);
+  assert(h2.hp < 140, 'longe da própria base o azul não ganha a cura grande: ' + Math.round(h2.hp));
+}
+{ // nível, loja e talento valem para o vermelho
+  const M = novo(), { r } = M; r.gold = 3000;
+  const it = SIM.suggest(r); assert(it && SIM.buyItem(r, it.id) && r.hero.items.length === 1, 'vermelho compra item');
+  run(M, 10); const lv0 = r.hero.lvl, alvo = M.b.allies.find(a => a.hp > 0); assert(alvo, 'há soldado azul para abater');
+  alvo.hp = 1; r.hero.x = alvo.x + 30; r.hero.y = alvo.y; r.hero.xp = 300; run(M, 2); assert(r.hero.lvl > lv0, 'vermelho sobe de nível abatendo');
+  r.hero.lvl = 3; if (SIM.talentPending(r.hero)) { const T = SIM.TALENTS[r.hero.talents.length][0]; assert(SIM.pickTalent(r, T.id), 'vermelho escolhe talento'); }
+}
+{ // Núcleo: soldado que chega derruba, e a partida acaba para os dois
+  const M = novo(), { b, r } = M; r.core.hp = 8; run(M, 9);
+  const s = b.allies.find(x => x.hp > 0); s.x = r.core.x + 20; s.y = r.core.y + 20; s.d = 5; s.cd = 0; s.hp = s.maxHp = 1e6; M.sq = []; r.allies = []; run(M, 3); // sem soldado vermelho na frente
+  assert(M.state === 'over' && b.state === 'won' && r.state === 'lost', 'azul venceu derrubando o Núcleo vermelho');
+  assert(b.events.some(e => e.k === 'won') && r.events.some(e => e.k === 'lost'), 'os dois ficaram sabendo');
+}
+{ // mesma lista de comandos (dos dois times), mesma partida: é disso que a sincronia entre os dois computadores depende
+  const jogo = () => { const M = novo('zarin', 'torvald'), { b, r } = M; b.gold = r.gold = 2000;
+    const Sb = SIM.SOCKETS.filter(S => SIM.canBuild(b, S.id)), Sr = SIM.SOCKETS.filter(S => SIM.canBuild(r, S.id));
     for (let i = 0; i < 30 * 150; i++) {
-      if (i % 240 === 60) SIM.place(g, S[(i / 240 | 0) % S.length].id, SIM.ORDER[(i / 240 | 0) % 5]);
-      if (i % 200 === 10) SIM.orderAt(g, 700 + (i % 7) * 60, 800 - (i % 5) * 40);
-      if (i % 170 === 5) SIM.redOrder(g, 900 + (i % 9) * 70, 500 + (i % 4) * 90);
-      if (i % 260 === 100) SIM.redCast(g, 'qwr'[(i / 260 | 0) % 3], g.hero.x, g.hero.y);
-      if (i % 310 === 150) SIM.cast(g, 'q', 900, 600);
-      SIM.step(g, DT); g.events.length = 0;
+      if (i % 240 === 60) { const n = i / 240 | 0; SIM.place(b, Sb[n * 7 % Sb.length].id, SIM.ORDER[n % 5]); SIM.place(r, Sr[n * 5 % Sr.length].id, SIM.ORDER[(n + 2) % 5]); }
+      if (i % 200 === 10) SIM.orderAt(b, 700 + (i % 7) * 60, 800 - (i % 5) * 40);
+      if (i % 170 === 5) SIM.orderAt(r, 1500 - (i % 9) * 70, 500 + (i % 4) * 90);
+      if (i % 260 === 100) SIM.cast(r, 'qwr'[(i / 260 | 0) % 3], b.hero.x, b.hero.y);
+      if (i % 310 === 150) SIM.cast(b, 'q', r.hero.x, r.hero.y);
+      if (i % 900 === 450) { const s = SIM.suggest(b); if (s?.ok) SIM.buyItem(b, s.id); const s2 = SIM.suggest(r); if (s2?.ok) SIM.buyItem(r, s2.id); }
+      SIM.stepDuel(M, DT); b.events.length = r.events.length = 0;
     }
-    return JSON.stringify([g.t, g.gold, g.lives, g.wave, g.hero.x, g.hero.y, g.hero.hp, g.enemies.map(e => [e.id, e.x, e.y, e.hp]), g.allies.length, g.towers.map(t => [t.id, t.hp]), g.ecore.hp]); };
-  const a = jogo(), b = jogo(); assert(a === b, 'duas partidas com os mesmos comandos ficaram diferentes'); assert(a.length > 200, 'partida com conteúdo');
+    return JSON.stringify([M.t, M.wave, ...[b, r].map(V => [V.gold, V.core.hp, V.hero.x, V.hero.y, V.hero.hp, V.hero.lvl, V.allies.map(a => [a.id, a.x, a.y, a.hp]), V.towers.map(t => [t.id, t.hp, t.lvl])])]); };
+  const a = jogo(), b = jogo(); assert(a === b, 'duas partidas com os mesmos comandos ficaram diferentes'); assert(a.length > 400, 'partida com conteúdo');
 }
-{ // a arena contra o bot continua com o bot no comando
-  const g = SIM.newGame('brann'); SIM.startArena(g, 'normal'); SIM.callWave(g); assert(!g.arena.human && !SIM.redOf(g), 'sem humano: é o bot');
-  run(g, 20); const e = g.enemies.find(e => e.type === 'inv_' + g.arena.hero); assert(e, 'campeão do bot no mapa');
-  const x0 = e.x, y0 = e.y; run(g, 6); assert(Math.hypot(e.x - x0, e.y - y0) > 5, 'o bot anda sozinho');
+{ // jogo sozinho e arena contra o bot continuam como eram
+  const g = SIM.newGame('brann'); SIM.startArena(g, 'normal'); SIM.callWave(g); assert(g.arena && !g.duel, 'arena normal');
+  for (let i = 0; i < 30 * 20; i++) SIM.step(g, DT); const e = g.enemies.find(e => e.type === 'inv_' + g.arena.hero); assert(e, 'campeão do bot no mapa');
+  const x0 = e.x, y0 = e.y; for (let i = 0; i < 30 * 6; i++) SIM.step(g, DT); assert(Math.hypot(e.x - x0, e.y - y0) > 5, 'o bot anda sozinho');
 }
 console.log('duelo ok');
