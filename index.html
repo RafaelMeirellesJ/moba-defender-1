@@ -53,6 +53,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .salarow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
 .salarow input { width: 8.5em; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--gold); background: #0b1218; color: inherit; font: inherit; text-transform: uppercase; letter-spacing: .12em; }
 body.duel #b-wave { display: none !important; } /* no duelo as rodadas têm hora marcada para os dois */
+.net { font: 600 12px Rubik, sans-serif; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.45); white-space: nowrap; }
+.net.ok { color: #8ee88a; } .net.mid { color: #f0d070; } .net.bad { color: #ff8a70; }
 .salalog { font-size: .78em; line-height: 1.35; }
 .salacode { font-size: 1.7em; letter-spacing: .18em; color: #f0d58c; user-select: all; }
 .nickrow input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--gold); background: #0b1218; color: inherit; font: inherit; }
@@ -347,7 +349,7 @@ body.ov .hud, body.ov .dock, body.ov .pvpbar { visibility: hidden; }
 <dialog id="d-sons"><p>Toque para ouvir cada som do jogo.</p><div id="d-sons-list"></div><p><small id="d-sons-st"></small></p><button onclick="this.closest('dialog').close()">Fechar</button></dialog>
 
   <div class="pvpbar" id="pvpbar" hidden>
-    <div class="foe"><span class="vs">Contra</span> <b id="foe-nick"></b> <span id="foe-hero"></span><div class="corebar foebar"><i id="foe-core"></i></div><span id="foe-txt"></span></div>
+    <div class="foe"><span class="vs">Contra</span> <b id="foe-nick"></b> <span id="foe-hero"></span><div class="corebar foebar"><i id="foe-core"></i></div><span id="foe-txt"></span></div><span id="net" class="net" hidden title="Ping: tempo de ida e volta de um recado entre os dois computadores"></span>
     <div class="packs" id="packs"></div>
   </div>
   <div class="board" id="board">
@@ -3151,14 +3153,14 @@ function pvpEnd(won, why) {
   $('#o-again').onclick = () => showSelect();
 }
 function pvpLeave() {
-  duelStop();
+  duelStop(); $('#net').hidden = true;
   pvp.match?.leave().catch(() => {}); Object.assign(pvp, { match: null, bot: null, active: false, starting: 0, chal: null, okTo: null, foe: null, foeP: {} });
   $('#pvpbar').hidden = true; $('#b-speed').disabled = $('#b-pause').disabled = false; pvpPresence();
 }
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v43'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v44'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
@@ -3171,7 +3173,7 @@ function salaClose() { // desfaz a sala por código e devolve a sala do Claude, 
 async function salaOpen(code) { // sem código: cria a sala; com código: entra nela
   const host = !code; code = (code || Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('')).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   if (!code || pvp.active || pvp.match) return;
-  salaClose(); sala2.code = code; sala2.log = []; salaLog((host ? 'criar sala ' : 'entrar na sala ') + code); salaSay('Conectando…');
+  salaClose(); sala2.code = code; sala2.log = []; sala2.direct = false; salaLog((host ? 'criar sala ' : 'entrar na sala ') + code); salaSay('Conectando…');
   try { if (!window.mqtt) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = MQTT_LIB; sc.onload = ok; sc.onerror = no; document.head.append(sc); }); }
   catch { salaLog('a biblioteca de conexão não carregou'); return salaSay(SALA_ERR.rede); }
   // cada lado fala no seu canal e ouve o do outro; "de" e "para" são rótulos de quem está nesta sala, nunca autoridade
@@ -3184,8 +3186,8 @@ async function salaOpen(code) { // sem código: cria a sala; com código: entra 
   const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
   const pronto = c => new Promise(r => { if (c.iceGatheringState === 'complete') return r(); const t = setTimeout(r, 3000); c.addEventListener('icegatheringstatechange', () => { if (c.iceGatheringState === 'complete') { clearTimeout(t); r(); } }); });
   const usaDc = ch => {
-    ch.onopen = () => { if (sala2.peer === link) { dc = ch; salaLog('ligação direta aberta'); } };
-    ch.onclose = () => { if (dc === ch) { dc = null; if (sala2.peer === link) salaLog('ligação direta caiu, seguindo pelo servidor'); } };
+    ch.onopen = () => { if (sala2.peer === link) { dc = ch; sala2.direct = true; salaLog('ligação direta aberta'); } };
+    ch.onclose = () => { if (dc === ch) { dc = null; sala2.direct = false; if (sala2.peer === link) salaLog('ligação direta caiu, seguindo pelo servidor'); } };
     ch.onmessage = e => { let d; try { d = JSON.parse(e.data); } catch { return; } if (sala2.peer === link) ev.data?.(d); };
   };
   const abrirDireto = async () => { try {
@@ -3339,7 +3341,7 @@ function duelRecv(m) { // recado do outro lado: dado a conferir, nunca ordem
   if (!m || typeof m !== 'object' || !duel.pend) return;
   if (typeof m.hi === 'string') { duel.foeHero = m.hi; if (!m.ack) duelSend({ hi: heroId, ack: 1 }); if (duel.goMsg) duelSend({ go: duel.goMsg }); else duelGo(); } // quem pede de novo recebe a largada de novo
   if (typeof m.ping === 'number') duelSend({ pong: m.ping });
-  if (typeof m.pong === 'number') { duel.rtt = Math.min(duel.rtt, performance.now() - m.pong); duelGo(); }
+  if (typeof m.pong === 'number') { const r = performance.now() - m.pong; if (r >= 0 && r < 60000) { duel.rtt = Math.min(duel.rtt, r); duel.ping = duel.ping == null ? r : duel.ping * .7 + r * .3; duel.pingLast = r; } duelGo(); }
   if (m.go && !duel.host) { duel.go = m.go; if (duel.wait) duelBegin(m.go); }
   if (Number.isInteger(m.t) && m.c && typeof m.c === 'object') {
     if (m.t > duel.got + 80) return duelBad('a ligação perdeu comandos demais');
@@ -3358,7 +3360,11 @@ function duelBad(why) { // shortcut: só avisa; não há conserto no meio da par
   if (duel.bad) return; duel.bad = true; salaLog('fora de sincronia: ' + why);
   fx.push({ k: 'banner', txt: 'Partida fora de sincronia', sub: 'Os dois lados podem estar vendo coisas diferentes. Comecem outra partida.', life: 6, max: 6 });
 }
-function duelBar() { // faixa de cima: como está o outro time
+function duelBar() { // faixa de cima: como está o outro time, e o ping da ligação
+  const now = performance.now(); if (now - (duel.pingAt || 0) > 2000) { duel.pingAt = now; duelSend({ ping: now }); } // mede a ligação a cada 2 s durante a partida
+  const net = $('#net'), p = duel.ping, folga = Math.round(duel.delay * TPT * TICK * 1000);
+  net.hidden = false; net.className = 'net ' + (p == null ? 'mid' : p < 90 ? 'ok' : p < 180 ? 'mid' : 'bad');
+  const nt = p == null ? 'Ping …' : `Ping ${Math.round(p)} ms · ${sala2.direct ? 'direta' : 'servidor'} · atraso ${folga} ms${duel.stall > 0.3 ? ' · travando' : ''}`; if (net.textContent !== nt) net.textContent = nt;
   const F = g.foe, fh = F.hero, pct = Math.ceil(F.core.hp / F.core.maxHp * 100), wait = duel.stall > 1.2 ? ' · esperando o outro jogador…' : '', put = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
   put('#foe-nick', nickOf(pvp.foeP)); put('#foe-hero', `(${SIM.HEROES[fh.id].name} nv ${fh.lvl}${fh.dead ? ', renasce em ' + Math.max(0, Math.ceil(fh.respawn)) + 's' : ''})`);
   $('#foe-core').style.width = pct + '%'; put('#foe-txt', `Núcleo ${pct}% · torres ${F.towers.length} · rodada ${g.wave + 1} em ${Math.max(0, Math.ceil(g.countdown))}s${wait}`);
