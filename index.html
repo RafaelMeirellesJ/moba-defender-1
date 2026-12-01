@@ -576,7 +576,7 @@ const SIM = (() => {
     b: { name: 'Lança Trovejante', desc: 'A lança atravessa todos os inimigos da linha.', levels: [
       { cost: 340, dmg: 220, rate: 2.0, range: 330, line: 26 }, { cost: 480, dmg: 320, rate: 1.9, range: 350, line: 30 }] } };
   const ORDER = ['sentinel', 'cannon', 'glacial', 'storm', 'lance'];
-  const TOWER_HP = [450, 650, 900, 1150, 1400];
+  const TOWER_HP = [450, 650, 900, 1150, 1400, 1700];
 
   const MAX_LVL = 18, RESPAWN = 10; // nível alto acompanha as rodadas infinitas
   // campeões jogáveis, no molde dos MOBAs (função, passiva e habilidades Q, W e R), com nomes e visual próprios.
@@ -793,7 +793,7 @@ const SIM = (() => {
   // Armadura (contra físico) e resistência (contra mágico) dos campeões: crescem por nível e valem quando quem apanha é um campeão
   // (o do outro time no duelo, ou o invasor na arena e no modo sozinho). Contra as ondas, o seu campeão usa só a defesa.
   const HERO_DEF = { phys: { arm: 33, res: 11 }, magic: { arm: 11, res: 43 }, grow: 4 };
-  const heroDef = (id, lvl) => { const B = HERO_DEF[HEROES[id].kind], n = Math.max(0, (lvl || 1) - 1) * HERO_DEF.grow; return { arm: B.arm + n, res: B.res + n }; };
+  const heroDef = (id, lvl) => { const B = HERO_DEF[HEROES[id].kind], n = Math.max(0, Math.min(lvl || 1, MAX_LVL) - 1) * HERO_DEF.grow; return { arm: B.arm + n, res: B.res + n }; };
   const AS_SOFT = 2.5, AS_MAX = 4; // velocidade de ataque: acima de 2,5× a base conta pela metade, no máximo 4×
   function heroMods(h) {
     const M = {}, add = m => { for (const k in m) { M[k] = (M[k] || 0) + m[k]; if (k === 'armor' || k === 'cd' || k === 'rcd') M[k + 'Pts'] = (M[k + 'Pts'] || 0) + pts(m[k]); } };
@@ -803,8 +803,8 @@ const SIM = (() => {
     return M;
   }
   function abStats(h, k, M) { // números de uma habilidade no nível atual, com itens, talentos e caçadas
-    const A0 = HEROES[h.id][k], A = { ...A0 }, l = h.lvl, v = x => M[x] || 0, ab = 1 + v('ab');
-    for (const f of ['dmg', 'dps', 'burn', 'hit']) if (Array.isArray(A0[f])) A[f] = Math.round((A0[f][0] + A0[f][1] * (l - 1)) * ab * (k === 'q' ? 1 + v('qP') : 1));
+    const A0 = HEROES[h.id][k], A = { ...A0 }, l = Math.min(h.lvl, MAX_LVL), v = x => M[x] || 0, ab = 1 + v('ab'), over = 1 + 0.02 * Math.max(0, h.lvl - MAX_LVL);
+    for (const f of ['dmg', 'dps', 'burn', 'hit']) if (Array.isArray(A0[f])) A[f] = Math.round((A0[f][0] + A0[f][1] * (l - 1)) * ab * over * (k === 'q' ? 1 + v('qP') : 1));
     if (k === 'q') { if (A.r) A.r = Math.round(A.r * (1 + v('qr'))); if (A.w) A.w = Math.round(A.w * (1 + v('qr'))); }
     for (const f of ['repair', 'heal']) if (A[f]) A[f] = Math.min(1, A[f] * ab);
     if (A.kind === 'buff' || A.kind === 'tbuff') A.T = Math.round(A.T * ab);
@@ -812,9 +812,9 @@ const SIM = (() => {
     return A;
   }
   function heroStats(h) { // atributos do nível + itens + talentos + reforços ativos + passiva
-    const D = HEROES[h.id], P = D.passive || {}, S = { ...D.lv(h.lvl) }, M = heroMods(h), v = k => M[k] || 0;
+    const D = HEROES[h.id], P = D.passive || {}, S = { ...D.lv(Math.min(h.lvl, MAX_LVL)) }, M = heroMods(h), v = k => M[k] || 0, over = 1 + 0.02 * Math.max(0, h.lvl - MAX_LVL); // acima do 18: +2% por nível
     S.hp = Math.round((S.hp + v('hp')) * (1 + v('hpP')) * (h.view ? 1.6 : 1)); // no duelo campeão aguenta mais: luta entre campeões sem morte instantânea (o do bot já tinha 1,6×)
-    S.dmg = Math.round((S.dmg + v('dmg')) * (1 + v('dmgP')));
+    S.dmg = Math.round((S.dmg + v('dmg')) * (1 + v('dmgP')) * over); S.hp = Math.round(S.hp * over);
     const R0 = S.rate; S.rate /= 1 + v('rate'); S.range += v('range');
     for (const k of SLOTS) S[k] = abStats(h, k, M);
     S.speed = D.speed * 1.4 * (1 + v('speed')); // mapa grande: anda mais rápido
@@ -832,12 +832,25 @@ const SIM = (() => {
   const xpTo = l => 50 + l * 60;
   const HERO_HOME = { x: BASE.x + 120, y: BASE.y - 80 };
 
-  const BAL = { hpLin: 0.11, hpQuad: 0.0045, bounty: 1.7, champDmg: 0.5, gold0: 300, speed: 1.15 }; // calibragem (ajustada com robôs)
+  const BAL = { hpLin: 0.11, hpQuad: 0.0045, bounty: 1.5, champDmg: 0.5, gold0: 300, speed: 1.15 }; // calibragem (ajustada com robôs)
   const hpScale = n => 1 + BAL.hpLin * (n - 1) + BAL.hpQuad * (n - 1) ** 2;
   const bossScale = n => 1 + 0.08 * (n - 1); // chefes crescem devagar, senão viram muro
   const champScale = n => 1 + 0.15 * (n - 1);
   const roundLanes = n => n <= 3 ? [1] : n <= 6 ? [1, n % 2 ? 0 : 2] : n <= 12 ? [[0, 1], [1, 2], [0, 2]][n % 3] : [0, 1, 2];
+  // Orçamento de vida da horda por rodada (sem campeões e chefes, que são os picos de propósito). Os tipos de inimigo variam como antes,
+  // mas a quantidade se ajusta para a vida seguir uma curva suave, em vez do serrote de quando tipos inteiros ligavam e desligavam.
+  // Curva ajustada aos números antigos: mesma vida total nas rodadas 1–60. As 3 primeiras ficam como eram.
+  const HORDE = n => 148.7 * n ** 0.935;
   function roundGroups(n) {
+    const G = rawGroups(n); if (n <= 3) return G;
+    const special = t => ENEMIES[t].boss || ENEMIES[t].champ, crua = ([t, c]) => c * (ENEMIES[t].hp + (ENEMIES[t].split ? ENEMIES[t].split.n * ENEMIES[ENEMIES[t].split.type].hp : 0));
+    const hp = G.filter(([t]) => !special(t)).reduce((a, x) => a + crua(x), 0), f = Math.max(0.6, Math.min(1.6, HORDE(n) / hp));
+    const out = G.map(([t, c, gap, L]) => special(t) ? [t, c, gap, L] : [t, Math.max(1, Math.round(c * f)), gap / Math.sqrt(f), L]);
+    const sold = out.filter(([t]) => t === 'soldier'), falta = HORDE(n) - out.filter(([t]) => !special(t)).reduce((a, x) => a + crua(x), 0); // o arredondamento de grupos pequenos (2 golens...) fica nos soldados
+    if (sold.length) { const d = Math.round(falta / ENEMIES.soldier.hp / sold.length); for (const x of sold) x[1] = Math.max(2, x[1] + d); }
+    return out;
+  }
+  function rawGroups(n) {
     const G = [], r = Math.round, lanes = roundLanes(n), share = [1, 1, .65, .5][lanes.length];
     for (const L of lanes) {
       G.push(['soldier', Math.max(2, r((5 + n * 0.8) * share)), Math.max(0.5, 0.9 - n * 0.01), L]);
@@ -896,7 +909,7 @@ const SIM = (() => {
   function startArena(g, diff) {
     const A = ARENA[diff] || ARENA.normal, others = HERO_IDS.filter(id => id !== g.hero.id);
     g.arena = { diff: ARENA[diff] ? diff : 'normal', A, hero: others[(g.nextId * 7 + g.hero.id.length) % others.length], respawnAt: 6, aq: [] };
-    g.allies = []; g.etowers = []; g.ecore = { id: -1, x: SPAWN.x, y: SPAWN.y - 10, hp: A.core, maxHp: A.core, ecore: true, r: 40 };
+    g.maxWave = Infinity; g.allies = []; g.etowers = []; g.ecore = { id: -1, x: SPAWN.x, y: SPAWN.y - 10, hp: A.core, maxHp: A.core, ecore: true, r: 40 };
   }
   const arenaLvl = g => Math.max(1, Math.min(MAX_LVL, 1 + Math.floor(g.t / 55) + g.arena.A.lvl));
   function arenaWave(g) { // a cada rodada: soldados nas 3 rotas e o bot completa/melhora as torres dele
@@ -971,9 +984,11 @@ const SIM = (() => {
     }
     g.allies = g.allies.filter(a => { if (a.hp > 0) return true; g.events.push({ k: 'allydown', x: a.x, y: a.y }); return false; });
   }
-  function newGame(heroId = 'kaela') {
+  const CLASSIC_WAVES = 40; // o Clássico termina na rodada 40; o Survival não tem fim
+  const SURV = { gold: 0.1 }; // Survival: ouro por abate × curva de vida da rodada ^ gold (calibrado com robôs)
+  function newGame(heroId = 'kaela', mode = 'classico') {
     if (!HEROES[heroId]) heroId = 'kaela';
-    const g = { gold: BAL.gold0, lives: 20, maxLives: 20, wave: 0, maxWave: Infinity, state: 'play', t: 0, countdown: 20, // começa sozinho: a rodada 1 sai em 20 s (o botão adianta)
+    const g = { mode, paidWave: 0, gold: BAL.gold0, lives: 20, maxLives: 20, wave: 0, maxWave: mode === 'classico' ? CLASSIC_WAVES : Infinity, state: 'play', t: 0, countdown: 20, // começa sozinho: a rodada 1 sai em 20 s (o botão adianta)
       enemies: [], towers: [], shots: [], events: [], queue: [], nextId: 1, kills: 0, leaked: 0, towersLost: 0,
       neutrals: [], camps: CAMPS.map(c => ({ ...c, back: 0 })), runeT: 0,
       zones: [], tbuffs: [], pending: [], sendIncome: 0, sentChamp: 0,
@@ -1002,11 +1017,15 @@ const SIM = (() => {
   function place(g, sock, type) {
     if (!canPlace(g, sock, type)) return null;
     const c = TOWERS[type].levels[0].cost, S = SOCKETS[sock]; g.gold -= c;
-    const t = { id: g.nextId++, type, sock, x: S.x, y: S.y, lvl: 0, spec: null, bonus: S.bonus || null, shots: 0, spent: c, cd: 0, ang: -Math.PI / 2, mode: 'first', dealt: 0, kills: 0, hp: TOWER_HP[0], maxHp: TOWER_HP[0] };
+    const t = { id: g.nextId++, born: g.wave, max: g.mode === 'survival' ? 5 : 4, type, sock, x: S.x, y: S.y, lvl: 0, spec: null, bonus: S.bonus || null, shots: 0, spent: c, cd: 0, ang: -Math.PI / 2, mode: 'first', dealt: 0, kills: 0, hp: TOWER_HP[0], maxHp: TOWER_HP[0] };
     if (g.duel) t.etower = true; // para o outro time ela é torre inimiga
     g.towers.push(t); g.events.push({ k: 'build', x: t.x, y: t.y }); return t;
   }
-  const levelStats = (type, lvl, spec) => lvl < 3 ? TOWERS[type].levels[lvl] : TOWERS[type].specs[spec].levels[lvl - 3];
+  const levelStats = (type, lvl, spec) => { // nível 6 (só no Survival): o último da especialização com +60% de dano e +10% de alcance
+    if (lvl < 3) return TOWERS[type].levels[lvl];
+    const L = TOWERS[type].specs[spec].levels[Math.min(lvl - 3, 1)];
+    return lvl < 5 ? L : { ...L, dmg: L.dmg * 1.6, range: L.range * 1.1, cost: Math.round(L.cost * 1.8) };
+  };
   function stats(t) { // nível + especialização + bônus da plataforma
     const S = levelStats(t.type, t.lvl, t.spec), b = SOCK_BONUS[t.bonus];
     return b ? { ...S, range: S.range * (b.range || 1), dmg: S.dmg * (b.dmg || 1), rate: S.rate * (b.rate || 1) } : S;
@@ -1015,26 +1034,33 @@ const SIM = (() => {
   function upgradeCost(t, spec) {
     if (t.lvl < 2) return TOWERS[t.type].levels[t.lvl + 1].cost;
     if (t.lvl === 2) return TOWERS[t.type].specs[spec] ? TOWERS[t.type].specs[spec].levels[0].cost : null;
-    return t.lvl === 3 ? TOWERS[t.type].specs[t.spec].levels[1].cost : null;
+    if (t.lvl === 3) return TOWERS[t.type].specs[t.spec].levels[1].cost;
+    return t.lvl === 4 && t.max === 5 ? levelStats(t.type, 5, t.spec).cost : null;
   }
   function upgrade(g, t, spec) {
     const c = upgradeCost(t, spec); if (c == null || g.gold < c) return false;
     g.gold -= c; t.spent += c; t.lvl++; if (t.lvl === 3) t.spec = spec; t.maxHp = t.hp = TOWER_HP[t.lvl]; // melhorar também conserta
     g.events.push({ k: 'upgrade', x: t.x, y: t.y }); return true;
   }
-  const sellValue = t => Math.floor(t.spent * 0.7 * Math.max(0.3, t.hp / t.maxHp));
+  const sellValue = (t, g) => g && t.born === g.wave && t.hp >= t.maxHp ? t.spent : Math.floor(t.spent * 0.7 * Math.max(0.3, t.hp / t.maxHp)); // construída nesta rodada e inteira: devolve tudo
   function sell(g, t) {
     const i = g.towers.indexOf(t); if (i < 0) return 0;
-    const v = sellValue(t); g.towers.splice(i, 1); g.gold += v;
+    const v = sellValue(t, g); g.towers.splice(i, 1); g.gold += v;
     g.events.push({ k: 'sell', x: t.x, y: t.y, gold: v }); return v;
   }
 
   // chamar a rodada antes da hora rende ouro: 1 por segundo poupado, com teto
+  const ROUND_GOLD = n => 25 + 3 * n; // ouro garantido no fim de cada rodada
+  function payRound(g) { // fim da rodada: ouro fixo e, no Survival, juros de 5% do ouro guardado (até 10 × rodada); uma vez por rodada
+    if (!g.wave || g.paidWave >= g.wave || g.duel) return;
+    g.paidWave = g.wave; const base = ROUND_GOLD(g.wave), juros = g.mode === 'survival' ? Math.min(Math.floor(g.gold * 0.05), 10 * g.wave) : 0;
+    g.gold += base + juros; g.events.push({ k: 'roundgold', gold: base, juros });
+  }
   const earlyBonus = g => g.state === 'play' && g.wave > 0 ? Math.min(Math.round(g.countdown), 15 + g.wave * 2) : 0;
   const BREAK = { t: 6, max: 40 }; // intervalo entre rodadas: 6 s depois de limpar o campo; no máximo 40 s depois do último a sair (para não travar)
   function callWave(g) {
     if (g.wave >= g.maxWave || g.state === 'won' || g.state === 'lost') return 0;
-    const bonus = earlyBonus(g) + (g.wave > 0 ? g.sendIncome : 0); g.gold += bonus; g.state = 'play'; g.wave++;
+    payRound(g); const bonus = earlyBonus(g) + (g.wave > 0 ? g.sendIncome : 0); g.gold += bonus; g.state = 'play'; g.wave++;
     if (g.arena) arenaWave(g);
     const cursor = {}, groups = roundGroups(g.wave);
     spawnCamps(g);
@@ -1057,11 +1083,11 @@ const SIM = (() => {
     g.enemies.push(e); return e;
   }
   function gainXp(g, n) {
-    const h = g.hero, D = HEROES[h.id]; if (h.lvl >= MAX_LVL) return;
+    const h = g.hero, D = HEROES[h.id], cap = g.mode === 'survival' ? 999 : MAX_LVL; if (h.lvl >= cap) return; // no Survival o nível não para no 18
     h.xp += n;
-    while (h.lvl < MAX_LVL && h.xp >= xpTo(h.lvl)) {
+    while (h.lvl < cap && h.xp >= xpTo(h.lvl)) {
       h.xp -= xpTo(h.lvl); h.lvl++;
-      if (!h.dead) h.hp += D.lv(h.lvl).hp - D.lv(h.lvl - 1).hp;
+      if (!h.dead) h.hp += D.lv(Math.min(h.lvl, MAX_LVL)).hp - D.lv(Math.min(h.lvl - 1, MAX_LVL)).hp;
       g.events.push({ k: 'lvl', lvl: h.lvl, x: h.x, y: h.y });
     }
   }
@@ -1084,8 +1110,9 @@ const SIM = (() => {
     if (e.hp <= 0 && e.hero && e.revive && !(e.reviveAt > g.t)) { e.hp = e.maxHp * 0.4; e.reviveAt = g.t + 120; e.view.events.push({ k: 'revive', x: e.x, y: e.y }); return dealt; }
     if (e.hp <= 0) {
       if (e.hero) { e.hp = 0; e.dead = true; e.respawn = Math.min(30, 6 + 1.2 * e.lvl); /* renascer demora mais no fim da partida */ e.tx = e.ty = null; e.focus = null; e.view.events.push({ k: 'herodown', x: e.x, y: e.y }); } // campeão do outro time cai e renasce na base dele
-      const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0)) * (g.duel && src ? src === g.coreSrc ? 0.25 : src.sock != null ? 0.5 : 1 : 1)); /* no duelo, o que morre no Núcleo ou na torre paga pouco: empurrar a rota não pode enriquecer quem só defende */ g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty);
+      const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0)) * (g.mode === 'survival' && !E.neutral ? hpScale(e.wave || 1) ** SURV.gold : 1) * (g.duel && src ? src === g.coreSrc ? 0.25 : src.sock != null ? 0.5 : 1 : 1)); /* no duelo, o que morre no Núcleo ou na torre paga pouco: empurrar a rota não pode enriquecer quem só defende */ g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty);
       g.events.push({ k: 'kill', x: e.x, y: e.y, gold, type: e.type, ang: e.ang, id: e.id });
+      if (E.boss && g.mode === 'survival') { g.maxLives++; g.lives++; g.events.push({ k: 'corelife', n: g.maxLives }); } // chefe derrubado: Núcleo mais forte
       if (E.split) for (let i = 0; i < E.split.n; i++) spawn(g, E.split.type, e.wave, e.lane, Math.max(0, e.d + (i - 1) * 12));
     }
     return dealt;
@@ -1568,7 +1595,7 @@ const SIM = (() => {
     g.t += dt;
     if (g.wave < g.maxWave) {
       if (g.wave > 0 && !g.brk && !g.queue.length && !g.enemies.some(e => e.hp > 0 && !(g.arena && ENEMIES[e.type].invader === g.arena.hero))) { // campo limpo: começa o intervalo
-        g.brk = true; g.countdown = Math.min(g.countdown, BREAK.t); g.events.push({ k: 'break', t: Math.ceil(g.countdown) });
+        g.brk = true; g.countdown = Math.min(g.countdown, BREAK.t); payRound(g); g.events.push({ k: 'break', t: Math.ceil(g.countdown) });
       }
       g.countdown -= dt; if (g.countdown <= 0) callWave(g);
     }
@@ -1609,12 +1636,12 @@ const SIM = (() => {
     g.enemies = g.enemies.filter(e => e.hp > 0);
 
     if (g.lives <= 0) { g.lives = 0; g.state = 'lost'; g.events.push({ k: 'lost' }); }
-    else if (g.wave >= g.maxWave && !g.queue.length && !g.enemies.length) { g.state = 'won'; g.events.push({ k: 'won' }); }
+    else if (g.wave >= g.maxWave && !g.queue.length && !g.enemies.length) { payRound(g); g.state = 'won'; g.events.push({ k: 'won' }); }
   }
 
   return { BAL, W, H, BASE, SPAWN, MOUTH, LANES, LANE_ROUTES, LANE_NAMES, RIVER, CAMPS, SOCKETS, SOCK_BONUS, posAt, distTo, laneDist, ENEMIES, TOWERS, ORDER, TOWER_HP, HEROES, HERO_IDS, MAX_LVL, heroStats, xpTo,
     ITEMS, ITEM_SLOTS, TIERS, BUILDS, roleKey, buyPlan, suggest, owns, TALENTS, TALENT_BY_ID, talentTier, talentPending, buyItem, sellItem, pickTalent,
-    roundGroups, roundLanes, hpScale, newGame, HERO_DEF, heroDef, defPts: pts, defCut: cut, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
+    roundGroups, rawGroups, HORDE, CLASSIC_WAVES, SURV, ROUND_GOLD, roundLanes, hpScale, newGame, HERO_DEF, heroDef, defPts: pts, defCut: cut, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
     CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, attackMove, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, newDuel, stepDuel, canBuild, DUEL };
 })();
 if (typeof module !== 'undefined') module.exports = SIM;
@@ -1998,7 +2025,7 @@ function drawTower(c, type, lvl, x, y, ang, tm, spec, t) {
   if (!im) return drawTowerVector(c, type, Math.min(lvl, 2), x, y, ang, tm);
   const s = lvl >= 3 ? 98 : TSIZE;
   c.fillStyle = 'rgba(0,0,0,.32)'; c.beginPath(); c.ellipse(x + 3, y + 12, 26, 9, 0, 0, Math.PI * 2); c.fill();
-  if (lvl === 4) { // nível máximo: aura dourada
+  if (lvl >= 4) { // nível máximo: aura dourada
     c.save(); c.globalCompositeOperation = 'lighter'; const gl = c.createRadialGradient(x, y - 40, 4, x, y - 40, 60);
     gl.addColorStop(0, `rgba(255,220,130,${.22 + .1 * Math.sin(tm * 3 + x)})`); gl.addColorStop(1, 'rgba(255,200,100,0)'); c.fillStyle = gl; circle(c, x, y - 40, 60); c.fill(); c.restore();
   }
@@ -2022,7 +2049,7 @@ function drawTower(c, type, lvl, x, y, ang, tm, spec, t) {
     }
     c.restore();
   }
-  if (lvl === 4) { c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = '#ffe6a0'; for (let i = 0; i < 3; i++) { const a = tm * 1.6 + i * 2.09; circle(c, x + Math.cos(a) * 30, y - 30 + Math.sin(a) * 10, 2); c.fill(); } c.restore(); }
+  if (lvl >= 4) { c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = '#ffe6a0'; for (let i = 0; i < 3; i++) { const a = tm * 1.6 + i * 2.09; circle(c, x + Math.cos(a) * 30, y - 30 + Math.sin(a) * 10, 2); c.fill(); } c.restore(); }
 }
 function drawTowerVector(c, type, lvl, x, y, ang, tm) {
   c.save(); c.translate(x, y);
@@ -2777,6 +2804,8 @@ function drain() {
       case 'gatedown': smoke(ev.x, ev.y, 14, 70); shake = Math.max(shake, .4); sound.play('down');
         fx.push({ k: 'banner', txt: ev.mine ? 'Seu portão caiu!' : 'Portão inimigo derrubado!', sub: ev.mine ? 'Seu Núcleo agora pode ser atacado, e os soldados inimigos daquela rota ficaram mais fortes.' : `+${ev.gold} de ouro. O Núcleo inimigo pode ser atacado, e seus soldados daquela rota ficaram mais fortes.`, warn: !!ev.mine, life: 3.2, max: 3.2 }); break;
       case 'coreimmune': fx.push({ k: 'text', txt: 'Protegido pelos portões', col: '#a8dcff', x: ev.x, y: ev.y - 120, life: 1.4, max: 1.4, font: '700 14px Cinzel, serif' }); break;
+      case 'roundgold': { const C = SIM.BASE; fx.push({ k: 'text', txt: `+${ev.gold + ev.juros} de ouro · fim da rodada${ev.juros ? ` (${ev.juros} de juros)` : ''}`, col: '#ffd76a', x: C.x + 40, y: C.y - 120, life: 2.4, max: 2.4, font: '700 16px Cinzel, serif' }); break; }
+      case 'corelife': fx.push({ k: 'banner', txt: 'Núcleo fortalecido', sub: `Chefe derrubado: o Núcleo agora tem ${ev.n} de vida máxima.`, life: 2.6, max: 2.6 }); break;
       case 'break': fx.push({ k: 'banner', txt: 'Intervalo', sub: `Próxima rodada em ${ev.t} s. Hora de comprar, construir e curar.`, life: 2.2, max: 2.2 }); break;
       case 'won': case 'lost': endGame(); break;
     }
@@ -2803,6 +2832,7 @@ artReady.then(() => ORDER.forEach(type => { // ícones da loja com a arte pintad
 const pctx = $('#portrait').getContext('2d');
 function drawPortrait() { portrait(pctx, g.hero.id, 128, g.hero.dead); }
 
+const sellTxt = t => { const v = SIM.sellValue(t, g); return `Vender · +${v}${v === t.spent && t.spent ? ' (100%)' : ''}`; }; // construída nesta rodada: devolve tudo
 function chooseBuild(type) {
   if (g.state === 'won' || g.state === 'lost') return;
   sound.wake(); aiming = false;
@@ -2846,21 +2876,21 @@ function refresh(force) {
   }
   if (sig === infoSig) {
     const d = $('#dealt'); if (d && t) d.textContent = `Vida ${Math.ceil(t.hp)}/${t.maxHp} · ${Math.round(t.dealt)} de dano · ${t.kills} abates`;
-    const sb = $('#b-sell'); if (sb && t) sb.textContent = `Vender · +${SIM.sellValue(t)}`;
+    const sb = $('#b-sell'); if (sb && t) sb.textContent = sellTxt(t);
     return;
   }
   infoSig = sig;
   if (t) {
-    const D = TOWERS[t.type], P = t.spec && D.specs[t.spec], c = SIM.upgradeCost(t), last = t.lvl === 4, choose = t.lvl === 2;
+    const D = TOWERS[t.type], P = t.spec && D.specs[t.spec], c = SIM.upgradeCost(t), last = t.lvl === (t.max || 4), choose = t.lvl === 2;
     const N = last || choose ? null : SIM.stats({ ...t, lvl: t.lvl + 1 });
     const bonus = t.bonus ? `<p class="bonus ${t.bonus}">${t.bonus === 'hill' ? 'Na colina: +30% de alcance, e acerta inimigos voadores com qualquer torre.' : 'No altar rúnico: +30% de dano e atira 25% mais rápido.'}</p>` : '';
     const specs = choose ? `<p class="muted">Nível 4: escolha a especialização desta torre.</p><div class="specs">${['a', 'b'].map(k => { const Q = D.specs[k], qc = Q.levels[0].cost;
       return `<button data-spec="${k}" ${g.gold < qc ? 'disabled' : ''}><b>${Q.name}</b><span>${Q.desc}</span><span class="cs">${qc} ouro</span></button>`; }).join('')}</div>` : '';
-    info.innerHTML = `<h3>${P ? P.name : D.name} · nível ${t.lvl + 1}/5</h3>${P ? `<p class="muted">${P.desc}</p>` : ''}${statRows(t.type, SIM.stats(t), N)}${bonus}
+    info.innerHTML = `<h3>${P ? P.name : D.name} · nível ${t.lvl + 1}/${(t.max || 4) + 1}</h3>${P ? `<p class="muted">${P.desc}</p>` : ''}${statRows(t.type, SIM.stats(t), N)}${bonus}
       <p class="muted" id="dealt">Vida ${Math.ceil(t.hp)}/${t.maxHp} · ${Math.round(t.dealt)} de dano · ${t.kills} abates</p>
       <div class="modes">${Object.entries(MODES).map(([k, v]) => `<button data-mode="${k}" aria-pressed="${t.mode === k}">Mirar: ${v}</button>`).join('')}</div>${specs}
       <div class="acts">${choose ? '' : `<button class="primary" id="b-up" ${last || g.gold < c ? 'disabled' : ''}>${last ? 'Nível máximo' : `Melhorar · ${c}`}</button>`}
-      <button id="b-sell">Vender · +${SIM.sellValue(t)}</button></div>`;
+      <button id="b-sell">${sellTxt(t)}</button></div>`;
     info.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { if (duel.on) duelCmd('mode', [t.id, b.dataset.mode]); else t.mode = b.dataset.mode; refresh(); });
     info.querySelectorAll('[data-spec]').forEach(b => b.onclick = () => { SIM.upgrade(g, t, b.dataset.spec); refresh(true); });
     if ($('#b-up')) $('#b-up').onclick = () => { SIM.upgrade(g, t); refresh(); };
@@ -2885,7 +2915,7 @@ function refresh(force) {
 
 function hudUpdate() {
   const set = (id, v) => { const el = $(id); if (el.textContent !== String(v)) el.textContent = v; };
-  set('#s-lives', g.lives); set('#s-gold', g.gold); set('#s-wave', g.wave);
+  set('#s-lives', g.lives); set('#s-gold', g.gold); set('#s-wave', g.mode === 'classico' ? `${g.wave}/${g.maxWave}` : g.wave);
   $('#s-core').style.width = (g.lives / g.maxLives * 100) + '%';
   const bw = $('#b-wave'), bonus = SIM.earlyBonus(g), done = g.wave >= g.maxWave || g.state === 'won' || g.state === 'lost';
   const label = done ? 'Última rodada' : g.wave === 0 ? `Rodada 1 em ${Math.ceil(g.countdown)}s · começar já` : `Rodada ${g.wave + 1} em ${Math.ceil(g.countdown)}s · +${bonus}`;
@@ -3115,9 +3145,9 @@ addEventListener('blur', () => held.clear());
 const ovSync = () => document.body.classList.toggle('ov', !overlay.hidden); ovSync();
 new MutationObserver(ovSync).observe(overlay, { attributes: true, attributeFilter: ['hidden'] });
 function showOverlay(html) { overlay.innerHTML = `<div class="card">${html}</div>`; overlay.hidden = false; overlay.querySelector('button.primary')?.focus(); }
-function newRun() {
+function newRun(mode = 'classico') {
   $('#packs').hidden = false; if (!pvp.active) $('#pvpbar').hidden = true;
-  g = SIM.newGame(heroId); selected = null; selSock = null; buildType = null; aiming = false; fx = []; speed = 1; paused = false; invSig = ''; modal.hidden = true;
+  g = SIM.newGame(heroId, mode); selected = null; selSock = null; buildType = null; aiming = false; fx = []; speed = 1; paused = false; invSig = ''; modal.hidden = true;
   $('#b-speed').textContent = 'Velocidade 1×'; $('#b-pause').textContent = 'Pausar'; $('#b-pause').setAttribute('aria-pressed', 'false');
   overlay.hidden = true; refresh(true); if (R3) centerOn(g.hero.x + 220, g.hero.y - 140); else centerOn(800, 860); // no 3D a vista é mais fechada: começa no campeão
 }
@@ -3127,6 +3157,14 @@ function endGame() {
   if (g.arena) { const won = g.state === 'won', m = Math.floor(g.t / 60);
     showOverlay(`<h2>${won ? 'Vitória!' : 'Derrota'}</h2><div class="rule"></div><p>${won ? `O Núcleo do bot caiu em ${m} min, na rodada ${g.wave}.` : `Seu Núcleo caiu na rodada ${g.wave}, depois de ${m} min.`} ${SIM.HEROES[g.hero.id].name} chegou ao nível ${g.hero.lvl}.</p><div class="row"><button class="primary" id="o-again">Voltar</button></div>`);
     $('#o-again').onclick = () => { $('#pvpbar').hidden = true; showSelect(); }; return; }
+  const nome = SIM.HEROES[g.hero.id].name, min = Math.floor(g.t / 60);
+  if (g.mode === 'classico') {
+    const won = g.state === 'won', wins = store.get('classicWins', 0) + (won ? 1 : 0); if (won) store.set('classicWins', wins);
+    showOverlay(`<h2>${won ? 'Vitória!' : 'O Núcleo caiu'}</h2><div class="rule"></div><p>${won ? `Você segurou as ${g.maxWave} rodadas com ${g.lives} ${g.lives === 1 ? 'vida' : 'vidas'} no Núcleo, em ${min} min.` : `O Núcleo caiu na rodada ${g.wave} de ${g.maxWave}.`} ${g.kills} inimigos abatidos, ${nome} no nível ${g.hero.lvl}.</p>
+      <p class="note">${won ? `Vitórias no Clássico: ${wins}. Quer ir além? Experimente o Survival, com ondas sem fim.` : 'No Clássico a partida termina na rodada ' + g.maxWave + '.'}</p>
+      <div class="row"><button class="primary" id="o-again">Jogar de novo</button></div>`);
+    $('#o-again').onclick = () => showSelect(); return;
+  }
   const reached = Math.max(0, g.wave - 1), prev = store.get('best', 0), best = Math.max(prev, reached); store.set('best', best);
   showOverlay(`<h2>O Núcleo caiu</h2><div class="rule"></div><p>Você aguentou ${reached} ${reached === 1 ? 'rodada completa' : 'rodadas completas'} e caiu na rodada ${g.wave}. ${g.kills} inimigos abatidos, ${SIM.HEROES[g.hero.id].name} no nível ${g.hero.lvl}.</p>
     <p class="note">${reached > prev ? 'Novo recorde!' : `Recorde: ${best} rodadas`}</p>
@@ -3135,15 +3173,16 @@ function endGame() {
 }
 const ROLE_IC = { tanque: 0, mago: 1, maga: 1, atirador: 2, atiradora: 2, suporte: 3, assassina: 4, assassino: 4 };
 function showSelect() { // tela de escolha do campeão
-  const best = store.get('best', 0);
-  showOverlay(`<img class="emb-big" src="arte/emblema.png" alt=""><h2>MOBA Defender</h2><p class="sub2">Arena das Três Rotas</p><div class="rule"></div><p>Três rotas, uma horda sem fim. Escolha seu campeão, erga torres e segure o Núcleo pelo maior número de rodadas, ou desafie alguém online.</p>
+  const best = store.get('best', 0), wins = store.get('classicWins', 0);
+  showOverlay(`<img class="emb-big" src="arte/emblema.png" alt=""><h2>MOBA Defender</h2><p class="sub2">Arena das Três Rotas</p><div class="rule"></div><p>Três rotas e uma horda. Escolha seu campeão, erga torres e segure o Núcleo: no <b>Clássico</b>, até a rodada 40; no <b>Survival</b>, pelo maior número de rodadas que conseguir. Ou desafie alguém online.</p>
     <div class="picks">${SIM.HERO_IDS.map(id => { const D = SIM.HEROES[id]; return `<button class="pick" data-hero="${id}" aria-pressed="${id === heroId}"><canvas width="144" height="144"></canvas><span class="pn">${D.name}</span><span class="tag role role-${D.role.toLowerCase()}"><img src="arte/funcao_${ROLE_IC[D.role.toLowerCase()]}.png" alt="">${D.role}</span><span class="pb">${D.blurb}</span><span class="pa"><b>Q</b> ${D.q.name} · <b>W</b> ${D.w.name} · <b>R</b> ${D.r.name}</span></button>`; }).join('')}</div>
-    <div class="row"><button class="primary" id="o-start">Jogar sozinho</button><button id="o-online" class="pvpbtn">Arena contra bot ou online</button></div>${best ? `<p class="note">Recorde: ${best} ${best === 1 ? 'rodada' : 'rodadas'}</p>` : ''}`);
+    <div class="row"><button class="primary" id="o-start" title="40 rodadas, com fim">Clássico · 40 rodadas</button><button class="primary" id="o-survival" title="Ondas sem fim; o campeão, o ouro, o Núcleo e as torres continuam crescendo">Survival · sem fim</button><button id="o-online" class="pvpbtn">Arena contra bot ou online</button></div>${wins || best ? `<p class="note">${[wins ? `Vitórias no Clássico: ${wins}` : '', best ? `Recorde no Survival: ${best} ${best === 1 ? 'rodada' : 'rodadas'}` : ''].filter(Boolean).join(' · ')}</p>` : ''}`);
   overlay.querySelectorAll('.pick').forEach(b => {
     portrait(b.querySelector('canvas').getContext('2d'), b.dataset.hero, 144);
     b.onclick = () => { heroId = b.dataset.hero; store.set('hero', heroId); overlay.querySelectorAll('.pick').forEach(o => o.setAttribute('aria-pressed', String(o === b))); };
   });
-  $('#o-start').onclick = () => { sound.wake(); newRun(); };
+  $('#o-start').onclick = () => { sound.wake(); newRun('classico'); };
+  $('#o-survival').onclick = () => { sound.wake(); newRun('survival'); };
   $('#o-online').onclick = () => { sound.wake(); pvpRender(); $('#d-pvp').showModal(); };
 }
 artReady.then(showSelect); // 3D é o padrão no computador; no celular, só se a pessoa ligar
@@ -3213,7 +3252,7 @@ const BOT_LV = { facil: { name: 'Fácil', bonus: 0, every: 14, reserve: 250, inv
 const BOT_PLAN = ['sentinel', 'sentinel', 'glacial', 'cannon', 'U', 'U', 'storm', 'U', 'lance', 'U', 'U', 'cannon', 'storm', 'U', 'U', 'U', 'glacial', 'lance'], BOT_TAIL = ['U', 'U', 'storm', 'U', 'lance', 'cannon', 'glacial', 'U', 'sentinel'];
 let BOT_SAMPLES = null;
 function pvpBot(lv) { // Arena contra o bot: um mapa só, com a base dele no portal
-  $('#d-pvp').close(); sound.wake(); newRun(); SIM.startArena(g, lv); refresh(true);
+  $('#d-pvp').close(); sound.wake(); newRun('arena'); SIM.startArena(g, lv); refresh(true);
   fx.push({ k: 'banner', txt: 'Arena contra o bot', sub: `${SIM.HEROES[g.arena.hero].name} defende o portal. Seus soldados saem a cada rodada: destrua o Núcleo dele.`, life: 3.2, max: 3.2 });
   $('#pvpbar').hidden = false; $('#packs').hidden = true; return;
 }
@@ -3270,7 +3309,7 @@ function botStep(dt) { // a partida do bot anda junto com a sua
 }
 function pvpStart() {
   if (sala2.on) return duelStart(); // sala por código: os dois no mesmo mapa
-  pvp.starting = 0; pvp.active = true; if (sala2.on) salaLog('partida começou'); newRun(); speed = 1; g.pvp = true; SIM.callWave(g);
+  pvp.starting = 0; pvp.active = true; if (sala2.on) salaLog('partida começou'); newRun('pvp'); speed = 1; g.pvp = true; SIM.callWave(g);
   if (pvp.bot) { pvp.bot.g = SIM.newGame(pvp.bot.hero); SIM.callWave(pvp.bot.g); }
   $('#pvpbar').hidden = false; $('#b-speed').disabled = $('#b-pause').disabled = true; renderPacks(); pvpPresence();
 }
@@ -3326,7 +3365,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v54'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v55'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).

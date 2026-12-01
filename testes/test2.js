@@ -144,6 +144,46 @@ const { TOWERS, SOCKETS, LANES } = SIM;
   let stun = false, flee = false; for (let i = 0; i < 60 * 60 && d.enemies.length; i++) { SIM.step(d, 1 / 60); if (d.hero.stunT > 0) stun = true; if (d.events.some(e => e.k === 'flee')) flee = true; d.events.length = 0; }
   assert(stun && d.hero.hp < hp0 || d.hero.dead, 'invasor luta com o campeão e atordoa'); assert(flee || !d.enemies.length, 'foge ou cai');
 }
+// modos: Clássico termina na rodada 40, Survival não tem fim e tem progressões a mais
+{
+  assert(SIM.newGame('kaela').maxWave === 40 && SIM.newGame('kaela', 'survival').maxWave === Infinity, 'Clássico tem 40 rodadas, Survival é infinito');
+  const ar = SIM.newGame('kaela', 'arena'); SIM.startArena(ar, 'normal'); assert(ar.maxWave === Infinity, 'arena não tem limite de rodadas');
+  const c = SIM.newGame('kaela'); c.wave = 40; c.queue = []; c.enemies = []; c.countdown = 99; SIM.step(c, 1 / 30); assert(c.state === 'won', 'Clássico: depois da rodada 40, campo limpo é vitória');
+}
+// ondas sem serrote: a vida da horda (sem campeões e chefes) muda no máximo 25% de uma rodada para a outra
+{
+  const E = SIM.ENEMIES, vida = G => G.filter(([t]) => !E[t].boss && !E[t].champ).reduce((a, [t, c]) => a + c * (E[t].hp + (E[t].split ? E[t].split.n * E[E[t].split.type].hp : 0)), 0);
+  let prev = vida(SIM.roundGroups(4)), pior = 1;
+  for (let n = 5; n <= 80; n++) { const v = vida(SIM.roundGroups(n)), r = v / prev; if (Math.abs(r - 1) > Math.abs(pior - 1)) pior = r; prev = v; }
+  assert(pior > 0.75 && pior < 1.25, 'pior salto entre rodadas: ' + Math.round(pior * 100 - 100) + '%');
+}
+// ouro de fim de rodada (uma vez só) e venda a 100% na mesma rodada
+{
+  const g = SIM.newGame('kaela'); SIM.callWave(g); g.queue = []; g.enemies = []; const o = g.gold;
+  SIM.step(g, 1 / 30); assert(g.gold === o + SIM.ROUND_GOLD(1), 'fim da rodada 1 dá 25 + 3×1 de ouro');
+  SIM.step(g, 1 / 30); assert(g.gold === o + SIM.ROUND_GOLD(1), 'não paga duas vezes');
+  const o2 = g.gold, eb = SIM.earlyBonus(g); SIM.callWave(g); assert(g.gold === o2 + eb && g.paidWave === 1, 'chamar a próxima rodada não paga a anterior de novo');
+  const h = SIM.newGame('kaela'); h.gold = 999; const S = SIM.SOCKETS.find(S => SIM.canPlace(h, S.id, 'sentinel')), t = SIM.place(h, S.id, 'sentinel'); SIM.upgrade(h, t);
+  assert(SIM.sellValue(t, h) === t.spent, 'construída nesta rodada: devolve tudo'); SIM.callWave(h); assert(SIM.sellValue(t, h) === Math.floor(t.spent * 0.7), 'na rodada seguinte: 70%');
+}
+// Survival: nível depois do 18, ouro acompanhando a dificuldade, juros, chefe fortalece o Núcleo, torre nível 6
+{
+  const s = SIM.newGame('kaela', 'survival'), c = SIM.newGame('kaela');
+  s.hero.lvl = 18; const d18 = SIM.heroStats(s.hero).dmg, h18 = SIM.heroStats(s.hero).hp; s.hero.lvl = 23;
+  assert(Math.abs(SIM.heroStats(s.hero).dmg / d18 - 1.1) < 0.02 && Math.abs(SIM.heroStats(s.hero).hp / h18 - 1.1) < 0.01, 'cada nível acima do 18 dá +2% de dano e de vida');
+  const ouro = g => { g.wave = 40; const e = { id: 1, type: 'soldier', hp: 1, maxHp: 1, wave: 40, x: 0, y: 0, lane: 0, d: 0 }; g.enemies = [e]; const o = g.gold; SIM.hurt(g, e, 10, 'phys'); return g.gold - o; };
+  const gs = ouro(s), gc = ouro(c), k = SIM.hpScale(40) ** SIM.SURV.gold; assert(gs > gc && Math.abs(gs / gc - k) < 0.25, `ouro por abate na rodada 40: Survival ${gs}, Clássico ${gc} (×${k.toFixed(2)})`);
+  const j = SIM.newGame('kaela', 'survival'); j.wave = 10; j.gold = 1000; SIM.callWave(j); assert(j.gold >= 1000 + SIM.ROUND_GOLD(10) + 50, 'juros: 5% do ouro guardado');
+  const b = SIM.newGame('kaela', 'survival'), boss = { id: 2, type: 'colossus', hp: 1, maxHp: 1, wave: 10, x: 0, y: 0, lane: 0, d: 0 }; b.enemies = [boss]; SIM.hurt(b, boss, 10, 'phys');
+  assert(b.maxLives === 21 && b.lives === 21, 'chefe derrubado: +1 de vida máxima no Núcleo');
+  for (const [g, max] of [[SIM.newGame('kaela', 'survival'), 5], [SIM.newGame('kaela'), 4]]) {
+    g.gold = 1e5; const S = SIM.SOCKETS.find(S => SIM.canPlace(g, S.id, 'cannon')), t = SIM.place(g, S.id, 'cannon');
+    SIM.upgrade(g, t); SIM.upgrade(g, t); SIM.upgrade(g, t, 'a'); SIM.upgrade(g, t); const up = SIM.upgrade(g, t);
+    assert(t.lvl === max && up === (max === 5), max === 5 ? 'Survival: torre chega ao nível 6' : 'Clássico: torre para no nível 5');
+    if (max === 5) assert(SIM.stats(t).dmg > SIM.TOWERS.cannon.specs.a.levels[1].dmg * 1.5, 'nível 6 bate mais forte');
+  }
+}
+
 // ordem de ataque: clique num inimigo faz o campeão ir até ele e atacar esse alvo, mesmo com outro mais perto
 {
   const g = SIM.newGame('sylra'); g.state = 'play'; g.countdown = 1e9; const h = g.hero; h.x = 1000; h.y = 700;
@@ -182,7 +222,7 @@ function bestSock(g, range) {
   return best;
 }
 function play(plan, opts = {}) {
-  const g = SIM.newGame(opts.hero || 'kaela'); let i = 0, next = 0;
+  const g = SIM.newGame(opts.hero || 'kaela', opts.mode || 'survival'); let i = 0, next = 0;
   { const [hx, hy] = SIM.posAt(LANES[2], LANES[2].len * 0.62); SIM.moveHero(g, hx + 30, hy - 60); } // campeão no meio do mapa
   const act = () => {
     for (;;) {
@@ -235,5 +275,6 @@ console.log('parado          ', play([]));
 console.log('só sentinela    ', play(['sentinel'], { tail: ['sentinel', 'U', 'U'] }));
 console.log('misto sem skill ', play(mix, { tail }));
 if (process.env.SO) { console.log(play(mix, { tail, abilities: true, hero: process.env.SO, dbg: true })); process.exit(0); }
-for (const hero of SIM.HERO_IDS) console.log(('misto ' + hero).padEnd(17), play(mix, { tail, abilities: true, hero }));
+for (const hero of SIM.HERO_IDS) console.log(('survival ' + hero).padEnd(17), play(mix, { tail, abilities: true, hero }));
+for (const hero of SIM.HERO_IDS) console.log(('clássico ' + hero).padEnd(17), play(mix, { tail, abilities: true, hero, mode: 'classico' }));
 console.log('regras ok');
