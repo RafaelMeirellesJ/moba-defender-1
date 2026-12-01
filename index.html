@@ -523,6 +523,7 @@ const SIM = (() => {
     boar:    { name: 'Javali Musgoso', hp: 300, speed: 0, bounty: 15, r: 16, neutral: { dmg: 18, rate: 1.2, range: 70, gold: 60, perk: { hp: 50 }, txt: '+50 de vida máxima' } },
     wolf:    { name: 'Lobo Sombrio', hp: 360, speed: 0, bounty: 15, r: 15, neutral: { dmg: 24, rate: 1.0, range: 70, gold: 30, perk: { dmg: 5 }, txt: '+5 de dano' } },
     toad:    { name: 'Sapo-Rei do Brejo', hp: 420, speed: 0, bounty: 15, r: 16, resist: 0.1, neutral: { dmg: 20, rate: 1.4, range: 75, gold: 30, perk: { rate: 0.08 }, txt: '+8% de velocidade de ataque' } },
+    guardian: { name: 'Guardião Antigo', hp: 2600, speed: 0, bounty: 40, r: 26, armor: 0.25, resist: 0.25, neutral: { dmg: 55, rate: 1.3, range: 95, gold: 150, back: 6, siege: 2, perk: { dmg: 8, hp: 80 }, txt: 'Guardião derrubado: seus soldados ficam 25% mais fortes por 2 rodadas' } },
     stag:    { name: 'Cervo Rúnico', hp: 520, speed: 0, bounty: 20, r: 16, resist: 0.2, neutral: { dmg: 26, rate: 1.3, range: 75, buff: 75, perk: { ab: 0.1 }, txt: '+10% de efeito das habilidades' } },
   };
   const CHAMPS = ['vorna', 'drask', 'morbida'];
@@ -628,16 +629,16 @@ const SIM = (() => {
     ilda: { name: 'Ilda', title: 'a Sacerdotisa', role: 'Suporte', kind: 'magic', speed: 150,
       lv: l => ({ hp: 420 + 60 * (l - 1), dmg: 11 + 4 * (l - 1), range: 170, rate: 0.8 }),
       passive: { name: 'Graça', desc: 'Torres perto dela se consertam aos poucos.', towerRegen: 0.01, tr: 200 },
-      q: { name: 'Bênção', kind: 'blast', range: 320, r: 140, dmg: [30, 12], slow: 0.4, repair: 0.35, heal: 0.25, cd: 11, desc: A => `Conserta ${Math.round(A.repair * 100)}% das torres, fere e desacelera inimigos` },
-      w: { name: 'Égide', kind: 'tbuff', r: 260, follow: true, T: 6, trate: 0.4, tdmg: 0.2, cd: 20, desc: A => `Torres perto dela: +40% de cadência e +20% de dano por ${A.T}s` },
+      q: { name: 'Bênção', kind: 'blast', range: 320, r: 140, dmg: [42, 16], slow: 0.4, repair: 0.35, heal: 0.25, selfHeal: 0.12, cd: 9, desc: A => `Fere (${A.dmg}) e desacelera inimigos, conserta ${Math.round(A.repair * 100)}% das torres e cura a Ilda em ${Math.round(A.selfHeal * 100)}% da vida` },
+      w: { name: 'Égide', kind: 'tbuff', r: 260, follow: true, T: 6, trate: 0.4, tdmg: 0.2, hbuff: { dr: 0.3, rateMul: 1.3 }, cd: 18, desc: A => `Por ${A.T}s: torres perto dela com +40% de cadência e +20% de dano, e a Ilda leva 30% menos dano e ataca 30% mais rápido` },
       r: { name: 'Santuário', kind: 'core', lives: 3, repair: 0.3, cd: 75, desc: A => `Devolve ${A.lives} de vida ao Núcleo e conserta torres` },
       blurb: 'Conserta torres, cura o Núcleo e reforça as defesas. Joga para o time.' },
     nayla: { name: 'Nayla', title: 'a Druida', role: 'Suporte', kind: 'magic', speed: 150,
       lv: l => ({ hp: 400 + 58 * (l - 1), dmg: 11 + 4 * (l - 1), range: 175, rate: 0.8 }),
       passive: { name: 'Seiva', desc: 'Regenera 6 de vida por segundo, e torres perto dela também se curam.', regen: 6, towerRegen: 0.006, tr: 200 },
       q: { name: 'Raízes', kind: 'blast', range: 320, r: 100, dmg: [30, 12], stun: 1.4, cd: 11, desc: A => `Prende os inimigos da área por ${A.stun}s e causa ${A.dmg}` },
-      w: { name: 'Brotos Curativos', kind: 'zone', range: 320, r: 130, T: 6, repair: 0.06, heal: 0.05, slow: 0.3, cd: 16, desc: A => `Por ${A.T}s, conserta torres e cura quem está dentro; desacelera inimigos` },
-      r: { name: 'Despertar da Floresta', kind: 'tbuff', T: 10, trate: 0.35, tdmg: 0.15, repair: 0.5, cd: 70, desc: A => `Todas as torres: conserta ${Math.round(A.repair * 100)}% e +35% de cadência por ${A.T}s` },
+      w: { name: 'Brotos Curativos', kind: 'zone', range: 320, r: 130, T: 6, repair: 0.06, heal: 0.1, slow: 0.3, dps: [14, 5], cd: 14, desc: A => `Por ${A.T}s, conserta torres e cura a Nayla em 10% da vida por segundo dentro da área; inimigos dentro ficam lentos e levam ${A.dps} de dano por segundo` },
+      r: { name: 'Despertar da Floresta', kind: 'tbuff', T: 10, trate: 0.35, tdmg: 0.15, repair: 0.5, hbuff: { regen: 30, rateMul: 1.25 }, cd: 70, desc: A => `Todas as torres: conserta ${Math.round(A.repair * 100)}% e +35% de cadência por ${A.T}s; a Nayla regenera 30 de vida por segundo e ataca 25% mais rápido` },
       blurb: 'Prende inimigos e mantém as torres de pé. Fortalece o mapa inteiro.' },
     kesh: { name: 'Kesh', title: 'a Sombra', role: 'Assassina', kind: 'phys', speed: 175, melee: true,
       lv: l => ({ hp: 330 + 50 * (l - 1), dmg: 30 + 9 * (l - 1), range: 70, rate: 0.65 }),
@@ -901,11 +902,17 @@ const SIM = (() => {
   }
   function hitETower(g, t, dmg) { // torre do bot levando dano (do seu campeão ou dos seus soldados)
     if (t.hp <= 0) return; t.hp -= dmg;
+    if (t.gate) { // portão do duelo: fica no chão como ruína
+      if (t.hp > 0) return; t.hp = 0; g.gold += 150; gainXp(g, 60); g.siege[t.route] = true;
+      g.events.push({ k: 'gatedown', x: t.x, y: t.y, gold: 150, mine: false, route: t.route }); g.foe.events.push({ k: 'gatedown', x: t.x, y: t.y, mine: true, route: t.route }); return;
+    }
     if (t.hp <= 0) { const i = g.etowers.indexOf(t); if (i >= 0) g.etowers.splice(i, 1); g.gold += 90; gainXp(g, 40); g.events.push({ k: 'etowerdown', x: t.x, y: t.y, gold: 90 });
       if (g.foe) { g.foe.towersLost++; g.foe.events.push({ k: 'towerdown', x: t.x, y: t.y, id: t.id }); } }
   }
   function hitECore(g, dmg) {
-    const c = g.ecore; if (!c || c.hp <= 0) return; c.hp -= dmg; g.events.push({ k: 'ecorehit' });
+    const c = g.ecore; if (!c || c.hp <= 0) return;
+    if (g.duel && g.egates.every(x => x.hp > 0)) { if (!(g.immT > g.t)) { g.immT = g.t + 2; g.events.push({ k: 'coreimmune', x: c.x, y: c.y }); } return; } // Núcleo protegido enquanto os três portões estiverem de pé
+    c.hp -= dmg; g.events.push({ k: 'ecorehit' });
     if (c.hp <= 0) { c.hp = 0; g.state = 'won'; if (!g.duel) g.events.push({ k: 'won' }); }
   }
   const allyTargets = g => [...g.enemies.filter(e => e.hp > 0 && !ENEMIES[e.type].flying)];
@@ -1064,7 +1071,7 @@ const SIM = (() => {
     if (e.hp <= 0 && e.hero && e.revive && !(e.reviveAt > g.t)) { e.hp = e.maxHp * 0.4; e.reviveAt = g.t + 120; e.view.events.push({ k: 'revive', x: e.x, y: e.y }); return dealt; }
     if (e.hp <= 0) {
       if (e.hero) { e.hp = 0; e.dead = true; e.respawn = Math.min(30, 6 + 1.2 * e.lvl); /* renascer demora mais no fim da partida */ e.tx = e.ty = null; e.focus = null; e.view.events.push({ k: 'herodown', x: e.x, y: e.y }); } // campeão do outro time cai e renasce na base dele
-      const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0))); g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty);
+      const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0)) * (g.duel && src ? src === g.coreSrc ? 0.25 : src.sock != null ? 0.5 : 1 : 1)); /* no duelo, o que morre no Núcleo ou na torre paga pouco: empurrar a rota não pode enriquecer quem só defende */ g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty);
       g.events.push({ k: 'kill', x: e.x, y: e.y, gold, type: e.type, ang: e.ang, id: e.id });
       if (E.split) for (let i = 0; i < E.split.n; i++) spawn(g, E.split.type, e.wave, e.lane, Math.max(0, e.d + (i - 1) * 12));
     }
@@ -1218,7 +1225,7 @@ const SIM = (() => {
     if (tgt === h) hitHero(g, dmg); else tgt.hp -= dmg * 1.5;
     g.events.push({ k: 'coreshot', foe: true, x1: tgt.x, y1: tgt.y });
   }
-  const hostiles = g => [...g.enemies, ...g.neutrals, ...(g.etowers || []), ...(g.ecore ? [g.ecore] : [])];
+  const hostiles = g => [...g.enemies, ...g.neutrals, ...(g.etowers || []), ...(g.egates || []).filter(x => x.hp > 0), ...(g.ecore ? [g.ecore] : [])];
   function unitAt(g, x, y) { // inimigo sob o clique (o corpo fica acima dos pés)
     let best = null, bd = Infinity;
     for (const e of hostiles(g)) {
@@ -1285,11 +1292,11 @@ const SIM = (() => {
       const ex = h.x + Math.cos(h.ang) * A.len, ey = h.y + Math.sin(h.ang) * A.len;
       for (const e of foes(g)) if (segDist(e.x, e.y, h.x, h.y, ex, ey) <= A.w + ENEMIES[e.type].r) abHit(g, h, A, e, A.dmg, kind);
       Object.assign(ev, { x0: h.x, y0: h.y - 10, x1: ex, y1: ey - 10 });
-    } else if (A.kind === 'blast') blast(g, h, A, x, y, kind);
+    } else if (A.kind === 'blast') { blast(g, h, A, x, y, kind); if (A.selfHeal) { const mx = heroStats(h).hp; h.hp = Math.min(mx, h.hp + mx * A.selfHeal); } }
     else if (A.kind === 'dash') { Object.assign(ev, { x0: h.x, y0: h.y, x1: x, y1: y }); h.x = x; h.y = y; h.tx = h.ty = null; blast(g, h, A, x, y, kind); }
     else if (A.kind === 'nova') blast(g, h, A, h.x, h.y, kind);
     else if (A.kind === 'buff') { h.buffs.push({ T: A.T, rateMul: A.rateMul, range: A.range, dr: A.dr, regen: A.regen, ls: A.ls, slot: k }); if (A.repair) repairAround(g, h.x, h.y, A.rr, A.repair); }
-    else if (A.kind === 'tbuff') { g.tbuffs.push({ T: A.T, rate: A.trate, dmg: A.tdmg, r: A.r || null, follow: !!A.follow, x: h.x, y: h.y, hero: h.id }); if (A.repair) repairAround(g, 0, 0, null, A.repair); }
+    else if (A.kind === 'tbuff') { g.tbuffs.push({ T: A.T, rate: A.trate, dmg: A.tdmg, r: A.r || null, follow: !!A.follow, x: h.x, y: h.y, hero: h.id }); if (A.repair) repairAround(g, 0, 0, null, A.repair); if (A.hbuff) h.buffs.push({ T: A.T, ...A.hbuff, slot: k }); }
     else if (A.kind === 'core') { g.lives = Math.min(g.maxLives, g.lives + A.lives); repairAround(g, 0, 0, null, A.repair); ev.x = (g.home || BASE).x; ev.y = (g.home || BASE).y; }
     else if (A.kind === 'zone') {
       const z = { x: A.self ? h.x : x, y: A.self ? h.y : y, r: A.r || 0, T: A.T, max: A.T, dps: A.dps || 0, slow: A.slow || 0, repair: A.repair || 0, heal: A.heal || 0, self: !!A.self,
@@ -1384,7 +1391,7 @@ const SIM = (() => {
     let best = F && Math.hypot(F.x - h.x, F.y - h.y) - pad <= S.range ? F : null, bd = S.range; // o alvo indicado tem prioridade
     if (!best) for (const e of g.enemies) { const d = Math.hypot(e.x - h.x, e.y - h.y) - (ENEMIES[e.type].champ ? 40 : 0); if (e.hp > 0 && d <= bd) { bd = d; best = e; } } // prefere campeões
     if (!best) for (const m of g.neutrals) { const d = Math.hypot(m.x - h.x, m.y - h.y); if (m.hp > 0 && (m.aggro || m.id === h.focus) && d <= bd) { bd = d; best = m; } } // neutro só se foi mandado caçar
-    if (!best && (g.arena || g.duel)) { for (const t of g.etowers) { const d = Math.hypot(t.x - h.x, t.y - h.y) - 20; if (d <= bd) { bd = d; best = t; } } if (!best && Math.hypot(g.ecore.x - h.x, g.ecore.y - h.y) - 40 <= bd) best = g.ecore; }
+    if (!best && (g.arena || g.duel)) { for (const t of [...g.etowers, ...(g.egates || []).filter(x => x.hp > 0)]) { const d = Math.hypot(t.x - h.x, t.y - h.y) - 20; if (d <= bd) { bd = d; best = t; } } if (!best && Math.hypot(g.ecore.x - h.x, g.ecore.y - h.y) - 40 <= bd) best = g.ecore; }
     if (!best) { h.cd = 0; return; }
     h.ang = Math.atan2(best.y - h.y, best.x - h.x); h.cd = S.rate; g.events.push({ k: 'hatk' }); // golpe: a tela mostra a pose de ataque
     if (best.etower || best.ecore) { if (D.melee) g.events.push({ k: 'slash', x: best.x, y: best.y, ang: h.ang }); else g.shots.push({ k: 'hero', hero: h.id, x: h.x, y: h.y - 14, ang: h.ang, target: best, speed: D.shot || 560, dmg: S.dmg, kind: D.kind, pierce: 0, src: h, bld: true }); if (D.melee) best.ecore ? hitECore(g, S.dmg) : hitETower(g, best, S.dmg); }
@@ -1410,9 +1417,9 @@ const SIM = (() => {
     }
     for (const m of g.neutrals) if (m.hp <= 0 && !m.done && mine(m)) {
       m.done = true; const N = ENEMIES[m.type].neutral, gold = N.gold ? N.gold + 6 * g.wave : 0;
-      g.gold += gold; if (N.buff) g.runeT = N.buff; g.camps[m.camp].back = g.wave + 3;
+      g.gold += gold; if (N.buff) g.runeT = N.buff; g.camps[m.camp].back = g.wave + (N.back || 3); if (N.siege) g.guardUntil = g.wave + N.siege;
       if (h.focus === m.id) h.focus = null;
-      const before = heroStats(h).hp; h.perks.push(N.perk); if (!h.dead) h.hp += heroStats(h).hp - before; // bônus permanente da caçada
+      const before = heroStats(h).hp; if (h.perks.filter(q => q === N.perk).length < 3) h.perks.push(N.perk); if (!h.dead) h.hp += heroStats(h).hp - before; /* no máximo 3 bônus de cada bicho */ // bônus permanente da caçada
       g.events.push({ k: 'camp', x: m.x, y: m.y, gold, buff: N.buff || 0, txt: N.txt, type: m.type });
     }
     g.neutrals = g.neutrals.filter(m => m.hp > 0 || (!m.done && !mine(m))); // o prêmio de quem matou sai na vez dele
@@ -1459,7 +1466,8 @@ const SIM = (() => {
     if (!HEROES[heroId]) heroId = 'kaela';
     const b = side === 'b', home = b ? { x: BASE.x, y: BASE.y } : { x: SPAWN.x, y: SPAWN.y - 10 }, heroHome = b ? HERO_HOME : RED_HOME, L1 = HEROES[heroId].lv(1);
     const core = { id: b ? -1 : -2, x: home.x, y: home.y, hp: DUEL.core, maxHp: DUEL.core, ecore: true, r: 40 };
-    const V = { side, duel: true, home, heroHome, flip: !b, core, gold: BAL.gold0, income: 0, kills: 0, leaked: 0, towersLost: 0, sendIncome: 0, sentChamp: 0,
+    const gates = LANE_ROUTES.map(([L0], route) => { const L = LANES[L0], [x, y] = posAt(L, b ? L.len - 360 : 360); return { id: (b ? -10 : -20) - route, gate: true, etower: true, route, x, y, hp: 1500, maxHp: 1500, r: 30 }; });
+    const V = { side, duel: true, home, heroHome, flip: !b, core, gates, siege: [false, false, false], guardUntil: 0, gold: BAL.gold0, income: 0, kills: 0, leaked: 0, towersLost: 0, sendIncome: 0, sentChamp: 0,
       towers: [], allies: [], enemies: [], shots: [], events: [], zones: [], tbuffs: [], pending: [], queue: [], runeT: 0, maxWave: Infinity, arena: null };
     V.hero = { id: heroId, type: 'inv_' + heroId, hero: true, view: V, ...heroHome, tx: null, ty: null, lvl: 1, xp: 0, hp: L1.hp * 1.6, maxHp: L1.hp * 1.6, dead: false, respawn: 0, lastHit: -99, buffs: [], atk: 0,
       cd: 0, qcd: 0, wcd: 0, rcd: 0, ang: b ? -0.6 : 2.5, moving: false, dealt: 0, kills: 0, focus: null, items: [], talents: [], perks: [], lane: -1, d: 0, slow: 0, slowT: 0, stunT: 0, wave: 1, fighting: true, dr: 0 };
@@ -1477,7 +1485,8 @@ const SIM = (() => {
   function newDuel(heroB, heroR) {
     const M = { t: 0, wave: 0, countdown: DUEL.first, nextId: 1, state: 'play', winner: null, neutrals: [], camps: CAMPS.map(c => ({ ...c, back: 0 })), sq: [] };
     const b = duelView(M, 'b', heroB), r = duelView(M, 'r', heroR);
-    b.foe = r; r.foe = b; b.etowers = r.towers; r.etowers = b.towers; b.ecore = r.core; r.ecore = b.core;
+    b.foe = r; r.foe = b; b.etowers = r.towers; r.etowers = b.towers; b.ecore = r.core; r.ecore = b.core; b.egates = r.gates; r.egates = b.gates;
+    M.camps.push({ id: M.camps.length, type: 'guardian', x: 1020, y: 490, back: 8 }); // o Guardião aparece na rodada 8
     M.views = [b, r]; M.b = b; M.r = r; spawnCamps(b); duelEnemies(M); return M;
   }
   function duelEnemies(M) { for (const V of M.views) { const F = V.foe; V.enemies = F.allies.filter(a => a.hp > 0); if (!F.hero.dead) V.enemies.push(F.hero); } }
@@ -1489,9 +1498,9 @@ const SIM = (() => {
   }
   function duelSoldier(M, q) {
     const V = M[q.side], L = LANES[q.lane], b = q.side === 'b'; if (V.allies.length >= 60) return; // shortcut: teto de soldados vivos por time para o desenho não pesar
-    const d = b ? L.len - 5 : 5, [x, y, a] = posAt(L, d);
-    V.allies.push({ id: M.nextId++, type: 'soldier', lane: q.lane, d, dir: b ? -1 : 1, x, y, ang: b ? a + Math.PI : a, hp: ALLY.hp * q.k, maxHp: ALLY.hp * q.k,
-      dmg: ALLY.dmg * (0.6 + 0.4 * q.k), speed: ALLY.speed, cd: 0, slow: 0, slowT: 0, stunT: 0, dealt: 0, kills: 0, wave: q.n, fighting: false });
+    const d = b ? L.len - 5 : 5, [x, y, a] = posAt(L, d), f = (V.siege[Math.floor(q.lane / 2)] ? 1.3 : 1) * (V.guardUntil >= q.n ? 1.25 : 1);
+    V.allies.push({ id: M.nextId++, type: 'soldier', lane: q.lane, d, dir: b ? -1 : 1, x, y, ang: b ? a + Math.PI : a, hp: ALLY.hp * q.k * f, maxHp: ALLY.hp * q.k * f, big: f > 1,
+      dmg: ALLY.dmg * (0.6 + 0.4 * q.k) * f, speed: ALLY.speed, cd: 0, slow: 0, slowT: 0, stunT: 0, dealt: 0, kills: 0, wave: q.n, fighting: false });
   }
   function duelSoldiers(g, dt) { // soldados de um time: andam pela rota e lutam com o que for do outro time
     for (const a of g.allies) {
@@ -1502,6 +1511,7 @@ const SIM = (() => {
       a.cd -= dt;
       let tgt = null, bd = ALLY.range + 14;
       for (const e of g.enemies) { if (e.hp <= 0 || e.dead) continue; const d = Math.hypot(e.x - a.x, e.y - a.y) - ENEMIES[e.type].r; if (d < bd) { bd = d; tgt = e; } }
+      if (!tgt) for (const t of g.egates) if (t.hp > 0 && Math.hypot(t.x - a.x, t.y - a.y) < 75) { tgt = t; break; } // portão no caminho: para e derruba
       if (!tgt) for (const t of g.etowers) if (Math.hypot(t.x - a.x, t.y - a.y) < 70) { tgt = t; break; }
       if (!tgt && Math.hypot(g.ecore.x - a.x, g.ecore.y - a.y) < 70) tgt = g.ecore;
       a.fighting = !!tgt;
@@ -1528,14 +1538,15 @@ const SIM = (() => {
   function stepDuel(M, dt) {
     if (M.state !== 'play') return;
     duelEnemies(M);
-    for (const V of M.views) stepHero(V, dt);
+    const VS = (M.step = (M.step || 0) + 1) % 2 ? M.views : [M.r, M.b]; // quem age primeiro alterna a cada passo: nenhum lado leva vantagem por ordem
+    for (const V of VS) stepHero(V, dt);
     M.t += dt;
     if ((M.countdown -= dt) <= 0) duelWave(M);
     if (M.sq.length && M.sq.some(q => q.at <= M.t)) { const due = M.sq.filter(q => q.at <= M.t); M.sq = M.sq.filter(q => q.at > M.t); for (const q of due) duelSoldier(M, q); }
     duelEnemies(M);
-    for (const V of M.views) duelSoldiers(V, dt);
-    for (const V of M.views) { stepNeutrals(V, dt); duelCore(V, dt); stepAbilities(V, dt); if (V.runeT > 0) V.runeT = Math.max(0, V.runeT - dt); stepTowers(V, dt); }
-    for (const V of M.views) stepShots(V, dt);
+    for (const V of VS) duelSoldiers(V, dt);
+    for (const V of VS) { stepNeutrals(V, dt); duelCore(V, dt); stepAbilities(V, dt); if (V.runeT > 0) V.runeT = Math.max(0, V.runeT - dt); stepTowers(V, dt); }
+    for (const V of VS) stepShots(V, dt);
   }
 
   function step(g, dt) {
@@ -2067,7 +2078,7 @@ mapReady.then(() => { // cenário pronto: desenha uma vez o mundo inteiro e a mi
 });
 // poses pintadas no Gemini: 0-3 passo (ou voo), 4 preparo do golpe, 5 golpe; ANIM_K mantém o tamanho do sprite antigo
 const ANIM_K = {"soldier": 1.123, "kaela": 1.553, "brann": 1.065, "sylra": 1.071, "ilda": 1.245, "scout": 1.036, "siege": 1.221, "shaman": 1.391, "golem": 1.173, "vorna": 1.537, "drask": 1.042, "griffin": 1.268, "morbida": 1.235, "colossus": 1.27, "serpent": 1.291, "wolf": 1.472, "toad": 1.523, "stag": 1.209, "boar": 1.211, "torvald": 1.125, "varek": 1.213, "zarin": 1.136, "nayla": 1.243, "kesh": 1.119, "ragna": 1.197};
-const ANIM = {}, AKEY = { shard: 'golem' };
+const ANIM = {}, AKEY = { shard: 'golem', guardian: 'colossus' };
 const animReady = Promise.all(Object.keys(ANIM_K).flatMap(k => [0, 1, 2, 3, 4, 5].map(i => new Promise(res => {
   const im = new Image(); im.onload = () => { (ANIM[k] ||= [])[i] = im; res(); }; im.onerror = () => res(); im.src = `arte/anim/${k}_${i}.png`;
 }))));
@@ -2105,7 +2116,7 @@ function vfxFrame(c, name, x, y, w, a, anchor, fps = 12) { // um quadro de efeit
 function vfx(name, x, y, w, life, o = {}) { fx.push({ k: 'vfx', add: true, name, x, y, w, life, max: life, ...o }); }
 const artReady = svgReady.then(() => Promise.all([mapReady, animReady, vfxReady, ...RASTER.map(k => new Promise(res => {
   const img = new Image();
-  img.onload = () => { img._raster = true; SPR[k + '0'] = SPR[k + '1'] = img; if (k === 'golem') SPR.shard0 = SPR.shard1 = img; res(); };
+  img.onload = () => { img._raster = true; SPR[k + '0'] = SPR[k + '1'] = img; if (k === 'golem') SPR.shard0 = SPR.shard1 = img; if (k === 'colossus') SPR.guardian0 = SPR.guardian1 = img; res(); };
   img.onerror = () => res(); // sem a imagem, fica o desenho vetorial
   img.src = 'arte/' + k + '.png';
 }))]));
@@ -2171,7 +2182,7 @@ function portrait(c, id, size, dim) {
 }
 
 /* ---------- tropas inimigas (Horda Rubra) ---------- */
-const ESIZE = { soldier: 48, scout: 44, siege: 56, griffin: 54, shaman: 48, golem: 50, shard: 28, vorna: 60, drask: 60, morbida: 60, colossus: 104, serpent: 94, boar: 66, stag: 72, wolf: 64, toad: 66 };
+const ESIZE = { guardian: 100, soldier: 48, scout: 44, siege: 56, griffin: 54, shaman: 48, golem: 50, shard: 28, vorna: 60, drask: 60, morbida: 60, colossus: 104, serpent: 94, boar: 66, stag: 72, wolf: 64, toad: 66 };
 const lift = e => ENEMIES[e.type].flying ? -16 + Math.sin(time * 4 + e.id) * 2 : 0;
 function drawEnemy(c, e) {
   const eid = typeof e.id === 'number' ? e.id : 3; // o campeão do outro time tem nome no lugar do número
@@ -2235,6 +2246,17 @@ function heroBar(c, h, size) { // barra de vida e nível, estilo MOBA
 }
 
 /* ---------- elementos vivos do mapa ---------- */
+function drawGate(c, t, mine) { // portão do duelo: arco de pedra; caído, vira ruína
+  const col = mine ? '79,179,232' : '216,87,77', up = t.hp > 0;
+  c.save(); c.translate(t.x, t.y);
+  c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(0, 4, 40, 13, 0, 0, Math.PI * 2); c.fill();
+  if (!up) { c.fillStyle = '#5b5550'; for (const [x, y, r] of [[-22, 0, 9], [-6, 4, 7], [10, -1, 10], [24, 3, 7]]) { c.beginPath(); c.arc(x, y - 4, r, 0, Math.PI * 2); c.fill(); } c.restore(); return; }
+  c.fillStyle = '#7d756c'; c.fillRect(-34, -58, 16, 58); c.fillRect(18, -58, 16, 58);
+  c.fillStyle = '#958c80'; c.beginPath(); c.moveTo(-38, -56); c.lineTo(38, -56); c.lineTo(34, -70); c.lineTo(-34, -70); c.closePath(); c.fill();
+  c.fillStyle = `rgba(${col},.85)`; c.fillRect(-18, -50, 36, 50); c.strokeStyle = 'rgba(30,24,20,.8)'; c.lineWidth = 2; for (let x = -12; x <= 12; x += 8) { c.beginPath(); c.moveTo(x, -50); c.lineTo(x, 0); c.stroke(); }
+  const f = t.hp / t.maxHp, w = 64; c.fillStyle = 'rgba(5,5,5,.85)'; c.fillRect(-w / 2 - 1, -84, w + 2, 7); c.fillStyle = mine ? '#4fb3e8' : '#e0503c'; c.fillRect(-w / 2, -83, w * f, 5);
+  c.restore();
+}
 function drawPortal(c) {
   const { x, y } = SPAWN, im = MAP_ART.forte0;
   if (im) {
@@ -2429,6 +2451,7 @@ function draw() {
     c.beginPath(); c.ellipse(S.x, S.y + 4, 40, 17, 0, 0, Math.PI * 2); c.stroke(); c.restore();
   }
   const ents = []; // tudo o que fica em pé, em ordem de profundidade (y): [y, x, desenho]
+  if (g.duel) for (const [list, mine] of [[g.gates, true], [g.egates, false]]) for (const t of list) ents.push([t.y, t.x, () => drawGate(c, t, mine)]);
   ents.push([SIM.MOUTH[1] - 40, SIM.MOUTH[0], () => drawPortal(c)]); // sempre atrás dos inimigos: eles aparecem assim que saem
   for (const t of g.towers) ents.push([t.y, t.x, () => drawTower(c, t.type, t.lvl, t.x, t.y, t.ang, time, t.spec, t)]);
   for (const m of g.neutrals) ents.push([m.y, m.x, () => drawEnemy(c, m)]);
@@ -2738,6 +2761,9 @@ function drain() {
         const sub = names.length ? `${names.join(' e ')} ${names.length > 1 ? 'vêm junto' : 'vem junto'}` : route;
         fx.push({ k: 'banner', txt: `Rodada ${ev.n}`, sub: sub + (ev.bonus ? ` · +${ev.bonus} de ouro por adiantar` : ''), warn: names.length > 0, life: 2.6, max: 2.6 });
         break; }
+      case 'gatedown': smoke(ev.x, ev.y, 14, 70); shake = Math.max(shake, .4); sound.play('down');
+        fx.push({ k: 'banner', txt: ev.mine ? 'Seu portão caiu!' : 'Portão inimigo derrubado!', sub: ev.mine ? 'Seu Núcleo agora pode ser atacado, e os soldados inimigos daquela rota ficaram mais fortes.' : `+${ev.gold} de ouro. O Núcleo inimigo pode ser atacado, e seus soldados daquela rota ficaram mais fortes.`, warn: !!ev.mine, life: 3.2, max: 3.2 }); break;
+      case 'coreimmune': fx.push({ k: 'text', txt: 'Protegido pelos portões', col: '#a8dcff', x: ev.x, y: ev.y - 120, life: 1.4, max: 1.4, font: '700 14px Cinzel, serif' }); break;
       case 'break': fx.push({ k: 'banner', txt: 'Intervalo', sub: `Próxima rodada em ${ev.t} s. Hora de comprar, construir e curar.`, life: 2.2, max: 2.2 }); break;
       case 'won': case 'lost': endGame(); break;
     }
@@ -2786,7 +2812,7 @@ function statRows(type, S, N) {
   return `<dl class="kv">${h}</dl>`;
 }
 function wavePreview() {
-  if (g.duel) return `<h3>Próxima: rodada ${g.wave + 1}</h3><p class="muted">${3 + Math.floor((g.wave + 1) / 4)} soldados por rota saem de cada base, e os dois times ganham o mesmo ouro. Torres só na sua metade do mapa.</p>`;
+  if (g.duel) return `<h3>Próxima: rodada ${g.wave + 1}</h3><p class="muted">${3 + Math.floor((g.wave + 1) / 4)} soldados por rota saem de cada base, e os dois times ganham o mesmo ouro. Torres só na sua metade do mapa.</p><p class="muted">O Núcleo só pode ser atacado depois que cair um dos três portões do dono. A partir da rodada 8, o Guardião do centro fortalece os soldados de quem o derrubar.</p>`;
   if (g.wave >= g.maxWave) return '<h3>Últimas criaturas</h3><p class="muted">Não há mais rodadas. Segure o que resta.</p>';
   const n = g.wave + 1, agg = {};
   for (const [type, count] of SIM.roundGroups(n)) agg[type] = (agg[type] || 0) + count;
@@ -3286,7 +3312,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v51'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v52'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;

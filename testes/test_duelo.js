@@ -52,8 +52,15 @@ const novo = (a = 'brann', b = 'varek') => SIM.newDuel(a, b);
   alvo.hp = 1; r.hero.x = alvo.x + 30; r.hero.y = alvo.y; r.hero.xp = 300; run(M, 2); assert(r.hero.lvl > lv0, 'vermelho sobe de nível abatendo');
   r.hero.lvl = 3; if (SIM.talentPending(r.hero)) { const T = SIM.TALENTS[r.hero.talents.length][0]; assert(SIM.pickTalent(r, T.id), 'vermelho escolhe talento'); }
 }
+{ // portões: o Núcleo fica protegido enquanto os três portões do dono estão de pé
+  const M = novo(), { b, r } = M; assert(b.gates.length === 3 && r.gates.length === 3 && b.egates === r.gates, 'três portões por time');
+  const h0 = r.core.hp; b.ecore && SIM.stepDuel(M, DT); b.hero.x = r.core.x + 30; b.hero.y = r.core.y + 30; b.hero.focus = r.core.id; run(M, 3);
+  assert(r.core.hp === h0, 'Núcleo protegido com os portões de pé');
+  const gt = r.gates[1]; b.hero.x = gt.x + 40; b.hero.y = gt.y; b.hero.focus = gt.id; gt.hp = 30; run(M, 3);
+  assert(gt.hp <= 0 && b.siege[gt.route] && b.events.some(e => e.k === 'gatedown'), 'portão derrubado dá ouro e fortalece a rota');
+}
 { // Núcleo: soldado que chega derruba, e a partida acaba para os dois
-  const M = novo(), { b, r } = M; r.core.hp = 8; run(M, 9);
+  const M = novo(), { b, r } = M; r.core.hp = 8; r.gates[0].hp = 0; run(M, 9);
   const s = b.allies.find(x => x.hp > 0); s.x = r.core.x + 20; s.y = r.core.y + 20; s.d = 5; s.cd = 0; s.hp = s.maxHp = 1e6; M.sq = []; r.allies = []; run(M, 3); // sem soldado vermelho na frente
   assert(M.state === 'over' && b.state === 'won' && r.state === 'lost', 'azul venceu derrubando o Núcleo vermelho');
   assert(b.events.some(e => e.k === 'won') && r.events.some(e => e.k === 'lost'), 'os dois ficaram sabendo');
