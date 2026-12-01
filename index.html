@@ -923,7 +923,7 @@ const SIM = (() => {
   }
   function newGame(heroId = 'kaela') {
     if (!HEROES[heroId]) heroId = 'kaela';
-    const g = { gold: BAL.gold0, lives: 20, maxLives: 20, wave: 0, maxWave: Infinity, state: 'ready', t: 0, countdown: 0,
+    const g = { gold: BAL.gold0, lives: 20, maxLives: 20, wave: 0, maxWave: Infinity, state: 'play', t: 0, countdown: 20, // começa sozinho: a rodada 1 sai em 20 s (o botão adianta)
       enemies: [], towers: [], shots: [], events: [], queue: [], nextId: 1, kills: 0, leaked: 0, towersLost: 0,
       neutrals: [], camps: CAMPS.map(c => ({ ...c, back: 0 })), runeT: 0,
       zones: [], tbuffs: [], pending: [], sendIncome: 0, sentChamp: 0,
@@ -2790,7 +2790,7 @@ function hudUpdate() {
   set('#s-lives', g.lives); set('#s-gold', g.gold); set('#s-wave', g.wave);
   $('#s-core').style.width = (g.lives / g.maxLives * 100) + '%';
   const bw = $('#b-wave'), bonus = SIM.earlyBonus(g), done = g.wave >= g.maxWave || g.state === 'won' || g.state === 'lost';
-  const label = done ? 'Última rodada' : g.wave === 0 ? 'Iniciar rodada 1' : `Rodada ${g.wave + 1} em ${Math.ceil(g.countdown)}s · +${bonus}`;
+  const label = done ? 'Última rodada' : g.wave === 0 ? `Rodada 1 em ${Math.ceil(g.countdown)}s · começar já` : `Rodada ${g.wave + 1} em ${Math.ceil(g.countdown)}s · +${bonus}`;
   if (bw.textContent !== label) bw.textContent = label;
   bw.disabled = done;
   const h = g.hero, S = SIM.heroStats(h), D = SIM.HEROES[h.id];
@@ -3192,7 +3192,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v45'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v46'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
