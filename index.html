@@ -644,7 +644,7 @@ const SIM = (() => {
       passive: { name: 'Golpe Traiçoeiro', desc: '+60% de dano em inimigos com menos de metade da vida.', below: 0.5, mul: 1.6 },
       q: { name: 'Passo Sombrio', kind: 'dash', range: 320, r: 65, dmg: [70, 26], cd: 8, desc: A => `Some e reaparece no ponto, causando ${A.dmg}` },
       w: { name: 'Leque de Lâminas', kind: 'nova', r: 140, dmg: [45, 17], slow: 0.4, cd: 10, desc: A => `${A.dmg} de dano em volta e desacelera` },
-      r: { name: 'Marca da Morte', kind: 'exec', range: 400, dmg: [300, 95], bossMul: 1.5, cd: 40, desc: A => `${A.dmg} de dano no inimigo mais forte por perto (+50% em chefes e campeões)` },
+      r: { name: 'Marca da Morte', kind: 'exec', range: 400, dmg: [300, 95], bossMul: 1.5, cd: 40, desc: A => `${A.dmg} de dano no alvo escolhido ou no inimigo mais forte por perto (+50% em chefes; em campeão, de metade a cheio conforme a vida que falta)` },
       blurb: 'Caça campeões e chefes. Dano altíssimo num alvo só, mas pouca vida.' },
     ragna: { name: 'Ragna', title: 'a Fúria', role: 'Assassina', kind: 'phys', speed: 160, dr: 0.15, melee: true,
       lv: l => ({ hp: 520 + 80 * (l - 1), dmg: 26 + 8 * (l - 1), range: 75, rate: 0.8 }),
@@ -802,7 +802,7 @@ const SIM = (() => {
   }
   function heroStats(h) { // atributos do nível + itens + talentos + reforços ativos + passiva
     const D = HEROES[h.id], P = D.passive || {}, S = { ...D.lv(h.lvl) }, M = heroMods(h), v = k => M[k] || 0;
-    S.hp = Math.round((S.hp + v('hp')) * (1 + v('hpP')));
+    S.hp = Math.round((S.hp + v('hp')) * (1 + v('hpP')) * (h.view ? 1.6 : 1)); // no duelo campeão aguenta mais: luta entre campeões sem morte instantânea (o do bot já tinha 1,6×)
     S.dmg = Math.round((S.dmg + v('dmg')) * (1 + v('dmgP')));
     S.rate /= 1 + v('rate'); S.range += v('range');
     for (const k of SLOTS) S[k] = abStats(h, k, M);
@@ -811,7 +811,7 @@ const SIM = (() => {
     S.crit = Math.min(1, v('crit')); S.onhit = v('onhit'); S.cleave = v('cleave'); S.bossDmg = v('bossDmg'); S.revive = v('revive') > 0; S.auraRate = v('auraRate');
     const life = h.hp / S.hp;
     if (P.lowDr && life < 0.4) S.dr += P.lowDr;
-    if (P.lowRegen && life < 0.5) S.regen += S.hp * P.lowRegen;
+    if (P.lowRegen && life < 0.5 && (!h.view || h.view.t - h.lastHit > 2)) S.regen += S.hp * P.lowRegen; // no duelo, só 2 s depois do último golpe recebido
     if (P.rage) S.rate /= 1 + P.rage * Math.max(0, 1 - life);
     for (const b of h.buffs || []) { S.rate /= b.rateMul || 1; S.range += b.range || 0; S.dr += b.dr || 0; S.regen += b.regen || 0; S.ls += b.ls || 0; }
     S.dr = Math.min(0.7, S.dr);
@@ -1058,12 +1058,12 @@ const SIM = (() => {
     }
     if (src === g.hero && g.bossDmg && (E.boss || E.champ)) dmg *= 1 + g.bossDmg;
     const m = kind === 'phys' ? 1 - (E.armor || 0) * (1 - (pierce || 0)) : 1 - (E.resist || 0);
-    const real = dmg * m * (e.hero ? 1 - (e.dr || 0) : 1), dealt = Math.min(e.hp, real);
+    const real = dmg * (e.hero ? Math.max(0.5, m * (1 - (e.dr || 0))) : m), dealt = Math.min(e.hp, real); // nenhum campeão fica imune: pelo menos metade do golpe passa
     e.hp -= real; if (src) src.dealt += dealt; if (e.hero) e.lastHit = g.t;
     if (src === g.hero && g.ls) src.hp = Math.min(heroStats(src).hp, src.hp + dealt * g.ls);
     if (e.hp <= 0 && e.hero && e.revive && !(e.reviveAt > g.t)) { e.hp = e.maxHp * 0.4; e.reviveAt = g.t + 120; e.view.events.push({ k: 'revive', x: e.x, y: e.y }); return dealt; }
     if (e.hp <= 0) {
-      if (e.hero) { e.hp = 0; e.dead = true; e.respawn = RESPAWN; e.tx = e.ty = null; e.focus = null; e.view.events.push({ k: 'herodown', x: e.x, y: e.y }); } // campeão do outro time cai e renasce na base dele
+      if (e.hero) { e.hp = 0; e.dead = true; e.respawn = Math.min(30, 6 + 1.2 * e.lvl); /* renascer demora mais no fim da partida */ e.tx = e.ty = null; e.focus = null; e.view.events.push({ k: 'herodown', x: e.x, y: e.y }); } // campeão do outro time cai e renasce na base dele
       const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0))); g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty);
       g.events.push({ k: 'kill', x: e.x, y: e.y, gold, type: e.type, ang: e.ang, id: e.id });
       if (E.split) for (let i = 0; i < E.split.n; i++) spawn(g, E.split.type, e.wave, e.lane, Math.max(0, e.d + (i - 1) * 12));
@@ -1231,15 +1231,22 @@ const SIM = (() => {
   }
   function attackMove(g, x, y) { // tecla A + clique: anda até lá e ataca o primeiro inimigo que entrar no alcance
     const h = g.hero; if (h.dead || !isFinite(x) || !isFinite(y)) return false;
-    moveHero(g, x, y); h.focus = null; h.amove = true; g.events.push({ k: 'amove', x, y }); return true;
+    moveHero(g, x, y); h.focus = null; h.amove = true; h.ax = h.tx; h.ay = h.ty; g.events.push({ k: 'amove', x, y }); return true;
   }
-  function orderAt(g, x, y) { // clique no mapa: num inimigo, ataca; no chão, anda
+  function orderAt(g, x, y, id) { // clique no mapa: num inimigo, ataca; no chão, anda. id: quem estava sob o mouse na hora do clique (no online o comando chega depois)
     const h = g.hero; if (h.dead) return null; h.amove = false;
-    const u = unitAt(g, x, y); if (!u) { moveHero(g, x, y); return null; }
+    const u = (id != null && hostiles(g).find(e => e.id === id && e.hp > 0 && !e.dead)) || unitAt(g, x, y); if (!u) { moveHero(g, x, y); return null; }
     h.focus = u.id; h.tx = h.ty = null; g.events.push({ k: 'order', id: u.id }); return u;
   }
   const segDist = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
-  function stun(e, t) { const E = ENEMIES[e.type]; e.stunT = Math.max(e.stunT || 0, E.boss || E.champ ? t / 2 : t); }
+  function stun(e, t) {
+    if (e.hero && e.view) { // campeão do outro time: retorno decrescente (100%, 50%, 25%, depois 1 s imune)
+      const now = e.view.t; if (now < (e.ccImm || 0)) return;
+      const n = now - (e.ccAt ?? -99) < 6 ? (e.ccN || 0) + 1 : 0; e.ccAt = now; e.ccN = n; t *= [1, 0.5, 0.25][n] ?? 0;
+      if (n >= 2) e.ccImm = now + t + 1; if (t > 0) e.stunT = Math.max(e.stunT || 0, t); return;
+    }
+    const E = ENEMIES[e.type]; e.stunT = Math.max(e.stunT || 0, E.boss || E.champ ? t / 2 : t);
+  }
   function towerBuff(g, t, f) { // soma dos reforços ativos que alcançam esta torre
     let v = 0;
     for (const b of g.tbuffs || []) {
@@ -1263,7 +1270,9 @@ const SIM = (() => {
     if (A.heal && Math.hypot(h.x - x, h.y - y) <= A.r) { const mx = heroStats(h).hp; h.hp = Math.min(mx, h.hp + mx * A.heal); }
   }
   function cast(g, k, x, y) { // Q, W ou R do campeão
-    const h = g.hero; if (h.dead || h[k + 'cd'] > 0 || g.state !== 'play') return false;
+    const h = g.hero; if (h.dead || g.state !== 'play') return false;
+    if (h[k + 'cd'] > 0.35 && !(h.stunT > 0)) return false;
+    if (h[k + 'cd'] > 0 || h.stunT > 0) { h.buf = { k, x, y, until: g.t + 0.4 + (h.stunT > 0 ? h.stunT : 0) }; return true; } // guardada: sai assim que a recarga acabar ou o atordoamento passar
     const S = heroStats(h), A = S[k], D = HEROES[h.id], kind = D.kind, ev = { k: 'ab', slot: k, hero: h.id, kind: A.kind, x: h.x, y: h.y, r: A.r || 0 };
     if (AIMED(A)) {
       if (x == null || y == null) return false;
@@ -1289,10 +1298,13 @@ const SIM = (() => {
       g.zones.push(z);
     } else if (A.kind === 'meteor') g.pending.push({ at: g.t + A.delay, x, y, A, slot: k });
     else if (A.kind === 'exec') {
-      let best = null; for (const e of foes(g)) if (Math.hypot(e.x - h.x, e.y - h.y) <= A.range && (!best || e.hp > best.hp)) best = e;
+      const near = e => Math.hypot(e.x - h.x, e.y - h.y) <= A.range;
+      let best = foes(g).find(e => e.id === h.focus && near(e)) || null; // o alvo escolhido tem a preferência
+      if (!best) for (const e of foes(g)) if (near(e) && (!best || e.hp > best.hp)) best = e;
       if (!best) return false;
       const E = ENEMIES[best.type]; ev.x = best.x; ev.y = best.y; h.ang = Math.atan2(best.y - h.y, best.x - h.x);
-      abHit(g, h, A, best, A.dmg * (E.boss || E.champ ? A.bossMul : 1), kind);
+      const dmg = best.hero ? A.dmg * 0.5 * (2 - best.hp / best.maxHp) : A.dmg * (E.boss || E.champ ? A.bossMul : 1); // em campeão: metade com vida cheia, cheio quando ele está quase caindo
+      abHit(g, h, A, best, dmg, kind);
     }
     h[k + 'cd'] = A.cd; g.events.push(ev); return true;
   }
@@ -1350,12 +1362,14 @@ const SIM = (() => {
     const home = g.home || BASE; h.atCore = Math.hypot(h.x - home.x, h.y - home.y) <= CORE.healR;
     h.hp = Math.min(S.hp, h.hp + ((g.t - h.lastHit > 3 ? CORE.regen : 0) + S.regen + (h.atCore ? S.hp * CORE.heal : 0)) * dt);
     if (h.stunT > 0) { h.stunT -= dt; h.moving = false; return; }
+    if (h.buf) { const b = h.buf; if (g.t > b.until) h.buf = null; else if (!(h[b.k + 'cd'] > 0)) { h.buf = null; cast(g, b.k, b.x, b.y); } } // habilidade guardada
     const F = h.focus != null ? hostiles(g).find(e => e.id === h.focus && e.hp > 0) : null, pad = F ? (F.ecore ? 40 : F.etower ? 20 : 0) : 0;
     if (h.focus != null && !F) h.focus = null;
     if (h.amove && !F) { // atacando andando: o primeiro inimigo ao alcance vira o alvo
       let bd = S.range, best = null;
       for (const e of g.enemies) { if (e.hp <= 0 || e.dead) continue; const d = Math.hypot(e.x - h.x, e.y - h.y) - (e.hero || ENEMIES[e.type].champ ? 40 : 0); if (d <= bd) { bd = d; best = e; } }
-      if (best) { h.focus = best.id; h.tx = h.ty = null; } else if (h.tx == null) h.amove = false;
+      if (best) { h.focus = best.id; h.tx = h.ty = null; }
+      else if (h.tx == null) { if (h.ax != null && Math.hypot(h.ax - h.x, h.ay - h.y) > 8) { h.tx = h.ax; h.ty = h.ay; } else h.amove = false; } // briga acabou: segue até o ponto
     }
     if (F) { if (Math.hypot(F.x - h.x, F.y - h.y) - pad > S.range * 0.95) { h.tx = F.x; h.ty = F.y; } else h.tx = h.ty = null; } // persegue o alvo indicado até alcançar
     if (h.tx != null) {
@@ -1447,7 +1461,7 @@ const SIM = (() => {
     const core = { id: b ? -1 : -2, x: home.x, y: home.y, hp: DUEL.core, maxHp: DUEL.core, ecore: true, r: 40 };
     const V = { side, duel: true, home, heroHome, flip: !b, core, gold: BAL.gold0, income: 0, kills: 0, leaked: 0, towersLost: 0, sendIncome: 0, sentChamp: 0,
       towers: [], allies: [], enemies: [], shots: [], events: [], zones: [], tbuffs: [], pending: [], queue: [], runeT: 0, maxWave: Infinity, arena: null };
-    V.hero = { id: heroId, type: 'inv_' + heroId, hero: true, view: V, ...heroHome, tx: null, ty: null, lvl: 1, xp: 0, hp: L1.hp, maxHp: L1.hp, dead: false, respawn: 0, lastHit: -99, buffs: [], atk: 0,
+    V.hero = { id: heroId, type: 'inv_' + heroId, hero: true, view: V, ...heroHome, tx: null, ty: null, lvl: 1, xp: 0, hp: L1.hp * 1.6, maxHp: L1.hp * 1.6, dead: false, respawn: 0, lastHit: -99, buffs: [], atk: 0,
       cd: 0, qcd: 0, wcd: 0, rcd: 0, ang: b ? -0.6 : 2.5, moving: false, dealt: 0, kills: 0, focus: null, items: [], talents: [], perks: [], lane: -1, d: 0, slow: 0, slowT: 0, stunT: 0, wave: 1, fighting: true, dr: 0 };
     const acc = (k, get, set) => Object.defineProperty(V, k, { get, set, enumerable: true });
     for (const k of ['t', 'wave', 'countdown', 'nextId', 'neutrals', 'camps']) acc(k, () => M[k], v => { M[k] = v; });
@@ -2883,7 +2897,7 @@ cv.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); pinch = 
 cv.addEventListener('wheel', ev => { ev.preventDefault(); const p = screenAt(ev); zoomAt(p.sx, p.sy, cam.z * Math.pow(1.0015, -ev.deltaY)); }, { passive: false });
 function order(p) { // clique de mover/atacar (direito, ou esquerdo no chão): marca na hora e o campeão já vira
   const u = SIM.unitAt(g, p.x, p.y), m = amode && !u; amode = false; tut.moved = true;
-  if (m) SIM.attackMove(g, p.x, p.y); else SIM.orderAt(g, p.x, p.y);
+  if (m) SIM.attackMove(g, p.x, p.y); else SIM.orderAt(g, p.x, p.y, u?.id);
   clickMark(u ? u.x : p.x, u ? u.y : p.y, !!u || m); faceTo(p.x, p.y);
 }
 cv.addEventListener('contextmenu', ev => { ev.preventDefault(); const p = worldAt(ev); aiming = false; order(p); refresh(); });
@@ -2981,7 +2995,7 @@ function heroExtras() { // inventário, talentos escolhidos e bônus das caçada
 }
 
 function useAbility(k, fromKey) { // habilidade com alvo: entra no modo de mira (ou lança no mouse, com a mira rápida); sem alvo: lança na hora
-  const h = g.hero; if (h.dead || h[k + 'cd'] > 0 || g.state !== 'play') return;
+  const h = g.hero; if (h.dead || h[k + 'cd'] > 0.35 || g.state !== 'play') return; // um pouco antes da hora a regra guarda o pedido
   if (!SIM.AIMED(SIM.heroStats(h)[k])) { SIM.cast(g, k); aiming = false; refresh(); return; }
   if (quick && fromKey && hover) { SIM.cast(g, k, hover.x, hover.y); faceTo(hover.x, hover.y); aiming = false; refresh(); return; } // lançamento rápido
   aiming = aiming === k ? false : k; buildType = null; selSock = null; amode = false; refresh();
@@ -3272,7 +3286,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v50'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v51'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
@@ -3412,7 +3426,7 @@ function duelCmd(k, a) { // um comando meu: entra na fila e só vale daqui a alg
   const r = v => v == null ? null : Math.round(v); let c;
   if (k === 'upgrade' || k === 'sell') c = [k, a[0]?.id, a[1] ?? null];
   else if (k === 'cast') c = [k, a[0], r(a[1]), r(a[2])];
-  else if (k === 'orderAt' || k === 'attackMove') c = [k, r(a[0]), r(a[1])];
+  else if (k === 'orderAt' || k === 'attackMove') c = [k, r(a[0]), r(a[1]), k === 'orderAt' ? a[2] ?? null : null];
   else c = [k, ...a.slice(0, 2)];
   if (duel.pend.length < 12) duel.pend.push(c);
   return true;
@@ -3426,7 +3440,7 @@ function duelExec(c, V) { // roda um comando de um time, no ponto de vista dele;
     else if (k === 'mode') { const t = tw(); if (t && typeof b === 'string' && Object.hasOwn(MODES, b)) t.mode = b; }
     else if (k === 'buyItem' || k === 'sellItem' || k === 'pickTalent') { if (typeof a === 'string' || num(a)) SIM0[k](V, a); }
     else if (k === 'cast') { if (SIM.SLOTS.includes(a)) { if (b == null) SIM0.cast(V, a); else if (num(b) && num(d)) SIM0.cast(V, a, b, d); } }
-    else if (k === 'orderAt' || k === 'attackMove') { if (num(a) && num(b)) SIM0[k](V, a, b); }
+    else if (k === 'orderAt' || k === 'attackMove') { if (num(a) && num(b)) SIM0[k](V, a, b, k === 'orderAt' && (num(d) || (typeof d === 'string' && d.length < 20)) ? d : undefined); }
   } catch (err) { console.warn('comando recusado', k, err); }
 }
 function duelStep(dt) { // anda a partida em passos fixos; cada turno só roda quando os comandos do outro para ele já chegaram
