@@ -272,7 +272,7 @@ function play(plan, opts = {}) {
   const [hx0, hy0] = (() => { const [x, y] = SIM.posAt(LANES[2], LANES[2].len * 0.62); return [x + 30, y - 60]; })();
   act(); SIM.callWave(g);
   const trail = {};
-  while (g.state === 'play' && g.t < 40000) {
+  while (g.state === 'play' && g.t < 40000 && g.wave <= (opts.ate || 80)) { // Survival: para na rodada 80 para o teste não demorar (o fim de verdade passa da 140)
     SIM.step(g, 1 / 30); g.events.length = 0; trail[g.wave] = g.lives;
     if (g.t >= next) { next += 0.5; act(); hero(); if (opts.dbg && Math.round(g.t) % 60 === 0 && g.t % 1 < .5) console.log('t', Math.round(g.t), 'r', g.wave, 'ouro', g.gold, 'torres', g.towers.length, 'i', i, 'heroi', Math.round(g.hero.x), Math.round(g.hero.y), g.hero.dead, 'cd', g.hero.qcd.toFixed(1), g.hero.wcd.toFixed(1), g.hero.rcd.toFixed(1)); }
   }
