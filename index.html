@@ -3034,7 +3034,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores direto (PeerJS), sem depender da sala do Claude, que só aceita convidados ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0 };
 const PEER_LIB = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js', PEER_PRE = 'mobadefender-sala-', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
-const SALA_ERR = { 'peer-unavailable': 'Não achei essa sala. Confira o código com quem criou.', 'unavailable-id': 'Esse código já está em uso. Crie outra sala.', network: 'Sem conexão com o servidor de salas.', 'server-error': 'O servidor de salas não respondeu.', 'socket-error': 'A conexão com o servidor de salas caiu.', 'socket-closed': 'A conexão com o servidor de salas caiu.', 'browser-incompatible': 'Este navegador não permite a conexão direta.' };
+const SALA_ERR = { 'peer-unavailable': 'Não achei essa sala. Confira o código com quem criou.', 'unavailable-id': 'Esse código já está em uso. Crie outra sala.', network: 'Sem conexão com o servidor de salas.', 'server-error': 'O servidor de salas não respondeu.', 'socket-error': 'A conexão com o servidor de salas caiu.', 'socket-closed': 'A conexão com o servidor de salas caiu.', 'browser-incompatible': 'Aqui dentro do Claude a conexão direta é bloqueada. Para jogar com um amigo, os dois abrem o jogo em jpschwab.github.io/moba-defender' };
 function salaSay(st) { sala2.st = st; if ($('#d-pvp').open) pvpRender(); }
 function salaClose() { // desfaz a sala por código e devolve a sala do Claude, se havia
   const pr = sala2.peer; sala2.peer = sala2.conn = null; try { pr?.destroy(); } catch {}
