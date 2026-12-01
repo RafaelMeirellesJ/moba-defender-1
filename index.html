@@ -55,6 +55,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 body.duel #b-wave { display: none !important; } /* no duelo as rodadas têm hora marcada para os dois */
 .net { font: 600 12px Rubik, sans-serif; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.45); white-space: nowrap; }
 .net.ok { color: #8ee88a; } .net.mid { color: #f0d070; } .net.bad { color: #ff8a70; }
+#cv.alvo { cursor: crosshair; } #cv.amove { cursor: cell; }
 .salalog { font-size: .78em; line-height: 1.35; }
 .salacode { font-size: 1.7em; letter-spacing: .18em; color: #f0d58c; user-select: all; }
 .nickrow input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--gold); background: #0b1218; color: inherit; font: inherit; }
@@ -341,6 +342,7 @@ body.ov .hud, body.ov .dock, body.ov .pvpbar { visibility: hidden; }
       <button id="b-sound" aria-pressed="true">Som ligado</button>
       <button id="b-music" aria-pressed="true">Música</button>
       <button id="b-sons" title="Ouvir cada som do jogo">Sons</button>
+      <button id="b-quick" aria-pressed="false" title="Ligada: Q, W e R lançam direto onde está o mouse, sem o segundo clique">Mira rápida</button>
       <button id="b-pvp" class="pvpbtn" title="Jogar contra outra pessoa">Online</button>
       <button id="b-wave" class="primary" title="Chamar a próxima rodada (N)">Iniciar rodada 1</button>
     </div>
@@ -380,7 +382,7 @@ body.ov .hud, body.ov .dock, body.ov .pvpbar { visibility: hidden; }
       <div class="inv" id="inv"></div>
       <div class="herobtns"><button id="b-sug" class="sugbtn" hidden></button><button id="b-shopi">Loja <kbd>B</kbd></button><button id="b-talent" class="primary" hidden>Escolher talento <kbd>T</kbd></button></div>
       <p class="perks" id="perks"></p>
-      <p class="keys"><kbd>Q</kbd> <kbd>W</kbd> <kbd>R</kbd> habilidades (as de área pedem um clique no mapa). Passe o mouse num ícone para ler o que ele faz. Clique no chão para mover o campeão; parado, ele ataca sozinho.</p>
+      <p class="keys"><kbd>Q</kbd> <kbd>W</kbd> <kbd>R</kbd> habilidades (as de área pedem um clique no mapa). Passe o mouse num ícone para ler o que ele faz. Clique no chão para mover o campeão; parado, ele ataca sozinho. <kbd>A</kbd> + clique: anda atacando o que aparecer.</p>
     </div>
     <div class="panel shopwrap">
       <div class="shop" id="shop"></div>
@@ -1188,13 +1190,18 @@ const SIM = (() => {
     let best = null, bd = Infinity;
     for (const e of hostiles(g)) {
       if (e.hp <= 0) continue;
-      const up = e.ecore ? 60 : e.etower ? 35 : 22, rad = e.ecore ? 80 : e.etower ? 45 : (ENEMIES[e.type].r || 12) + 26, d = Math.hypot(e.x - x, e.y - up - y);
-      if (d < rad && d < bd) { bd = d; best = e; }
+      const E = ENEMIES[e.type] || {}, big = e.hero || E.champ || E.boss, up = e.ecore ? 60 : e.etower ? 35 : 22, rad = e.ecore ? 85 : e.etower ? 50 : (E.r || 12) + (big ? 44 : 34);
+      const d = Math.hypot(e.x - x, e.y - up - y); if (d >= rad) continue;
+      const v = d - (big ? 30 : 0); if (v < bd) { bd = v; best = e; } // campeão e chefe ganham na disputa com soldado colado
     }
     return best;
   }
+  function attackMove(g, x, y) { // tecla A + clique: anda até lá e ataca o primeiro inimigo que entrar no alcance
+    const h = g.hero; if (h.dead || !isFinite(x) || !isFinite(y)) return false;
+    moveHero(g, x, y); h.focus = null; h.amove = true; g.events.push({ k: 'amove', x, y }); return true;
+  }
   function orderAt(g, x, y) { // clique no mapa: num inimigo, ataca; no chão, anda
-    const h = g.hero; if (h.dead) return null;
+    const h = g.hero; if (h.dead) return null; h.amove = false;
     const u = unitAt(g, x, y); if (!u) { moveHero(g, x, y); return null; }
     h.focus = u.id; h.tx = h.ty = null; g.events.push({ k: 'order', id: u.id }); return u;
   }
@@ -1312,6 +1319,11 @@ const SIM = (() => {
     if (h.stunT > 0) { h.stunT -= dt; h.moving = false; return; }
     const F = h.focus != null ? hostiles(g).find(e => e.id === h.focus && e.hp > 0) : null, pad = F ? (F.ecore ? 40 : F.etower ? 20 : 0) : 0;
     if (h.focus != null && !F) h.focus = null;
+    if (h.amove && !F) { // atacando andando: o primeiro inimigo ao alcance vira o alvo
+      let bd = S.range, best = null;
+      for (const e of g.enemies) { if (e.hp <= 0 || e.dead) continue; const d = Math.hypot(e.x - h.x, e.y - h.y) - (e.hero || ENEMIES[e.type].champ ? 40 : 0); if (d <= bd) { bd = d; best = e; } }
+      if (best) { h.focus = best.id; h.tx = h.ty = null; } else if (h.tx == null) h.amove = false;
+    }
     if (F) { if (Math.hypot(F.x - h.x, F.y - h.y) - pad > S.range * 0.95) { h.tx = F.x; h.ty = F.y; } else h.tx = h.ty = null; } // persegue o alvo indicado até alcançar
     if (h.tx != null) {
       const dx = h.tx - h.x, dy = h.ty - h.y, d = Math.hypot(dx, dy), mv = S.speed * (1 - (h.slow || 0)) * dt;
@@ -1527,7 +1539,7 @@ const SIM = (() => {
   return { BAL, W, H, BASE, SPAWN, MOUTH, LANES, LANE_ROUTES, LANE_NAMES, RIVER, CAMPS, SOCKETS, SOCK_BONUS, posAt, distTo, laneDist, ENEMIES, TOWERS, ORDER, TOWER_HP, HEROES, HERO_IDS, MAX_LVL, heroStats, xpTo,
     ITEMS, ITEM_SLOTS, TIERS, BUILDS, roleKey, buyPlan, suggest, owns, TALENTS, TALENT_BY_ID, talentTier, talentPending, buyItem, sellItem, pickTalent,
     roundGroups, roundLanes, hpScale, newGame, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
-    CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, newDuel, stepDuel, canBuild, DUEL };
+    CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, attackMove, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, newDuel, stepDuel, canBuild, DUEL };
 })();
 if (typeof module !== 'undefined') module.exports = SIM;
 </script>
@@ -1678,7 +1690,7 @@ const store = {
 
 let heroId = store.get('hero', 'kaela'); if (!SIM.HEROES[heroId]) heroId = 'kaela';
 let g = SIM.newGame(heroId);
-let speed = 1, paused = false, buildType = null, buildPreview = null, selected = null, selSock = null, hover = null, aiming = false;
+let speed = 1, paused = false, buildType = null, buildPreview = null, selected = null, selSock = null, hover = null, aiming = false, amode = false, hoverU = null;
 let fx = [], shake = 0, coreHit = 0, time = 0, fdt = 0; // fdt: passo de tempo do quadro para as animações (0 em pausa)
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const motes = Array.from({ length: 90 }, (_, i) => ({ x: (i * 397) % W, y: (i * 233) % H, v: 6 + (i % 5) * 3, p: i }));
@@ -2069,7 +2081,7 @@ function drawSpr(c, k, x, y, size, o) {
 // estado de animação guardado no próprio objeto em campos com "_" (a simulação não usa)
 function anim(o) {
   if (o._t0 == null) { o._t0 = time; o._fx = Math.cos(o.ang) < 0 ? -1 : 1; o._hp = o.hp; o._flash = 0; o._atk = 0; o._ph = Math.random() * 6; o._px = o.x; o._py = o.y; }
-  const cx = Math.cos(o.ang), want = cx < -.2 ? -1 : cx > .2 ? 1 : (o._fx < 0 ? -1 : 1);
+  const cx = o._faceT > time ? o._face : Math.cos(o.ang), want = cx < -.2 ? -1 : cx > .2 ? 1 : (o._fx < 0 ? -1 : 1);
   o._fx += (want - o._fx) * Math.min(1, fdt * 12); // vira girando, não num estalo
   if (o.hp < o._hp - .5) o._flash = 1; o._hp = o.hp;
   o._flash = Math.max(0, o._flash - fdt * 9); o._atk = Math.max(0, o._atk - fdt * 3.5);
@@ -2394,6 +2406,7 @@ function draw() {
     else coreBar(g.ecore, 'Núcleo do bot', true);
   }
   if (!g.hero.dead) for (const b of g.hero.buffs) { const h = g.hero; upright(c, h.x, h.y, () => vfxFrame(c, ABV[h.id][b.slot], h.x, h.y + 14, 130, Math.min(1, b.T / .5) * .85, 'bottom')); }
+  if (hoverU) { const u = hoverU, r = u.ecore ? 70 : u.etower ? 38 : u.hero ? 26 : 20; c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(255,80,60,${.75 + .2 * Math.sin(time * 10)})`; c.lineWidth = 3; c.beginPath(); c.ellipse(u.x, u.y + 2, r, r * .45, 0, 0, Math.PI * 2); c.stroke(); c.restore(); } // inimigo sob o mouse
   if (selected) { c.save(); c.translate(selected.x, selected.y); c.strokeStyle = '#f0d58c'; c.lineWidth = 2; poly(c, 8, 28, Math.PI / 8); c.stroke(); c.restore(); }
 
   for (const s of g.foe ? [...g.shots, ...g.foe.shots] : g.shots) { // projéteis (no duelo, os do outro time também)
@@ -2728,7 +2741,7 @@ let infoSig = '';
 function refresh(force) {
   const t = selected;
   const canUp = t ? (t.lvl === 2 ? ['a', 'b'].map(k => g.gold >= SIM.upgradeCost(t, k)).join() : g.gold >= (SIM.upgradeCost(t) ?? Infinity)) : 0;
-  const sig = [force ? Math.random() : 0, buildType, selSock, aiming, t?.id, t?.lvl, t?.spec, t?.mode, g.wave, g.state, canUp, buildType ? g.gold >= TOWERS[buildType].levels[0].cost : 0].join('|');
+  const sig = [force ? Math.random() : 0, buildType, selSock, aiming, amode, t?.id, t?.lvl, t?.spec, t?.mode, g.wave, g.state, canUp, buildType ? g.gold >= TOWERS[buildType].levels[0].cost : 0].join('|');
   for (const type of ORDER) {
     shopBtns[type].classList.toggle('poor', g.gold < TOWERS[type].levels[0].cost);
     shopBtns[type].setAttribute('aria-pressed', String(buildType === type));
@@ -2763,6 +2776,8 @@ function refresh(force) {
     info.innerHTML = `<h3>${D.name} · ${D.levels[0].cost} ouro</h3><p>${DESC[buildType]}</p>${statRows(buildType, D.levels[0], null)}
       <p class="muted">No nível 4 vira ${D.specs.a.name} ou ${D.specs.b.name}.</p>
       <p class="muted">${g.gold >= D.levels[0].cost ? 'Clique numa plataforma livre para construir. Esc cancela.' : 'Ouro insuficiente. Abata inimigos, cace nos acampamentos ou venda uma torre.'}</p>`;
+  } else if (amode) {
+    info.innerHTML = `<h3>Atacar andando</h3><p>Clique no chão: o campeão vai até lá e para para bater no primeiro inimigo que aparecer no caminho.</p><p class="muted">Esc cancela.</p>`;
   } else if (aiming) {
     { const A = SIM.HEROES[g.hero.id][aiming]; info.innerHTML = `<h3>${A.name}</h3><p>${A.desc(SIM.heroStats(g.hero)[aiming])}</p><p class="muted">Clique no mapa para lançar. Esc cancela.</p>`; }
   } else {
@@ -2801,6 +2816,13 @@ cv.addEventListener('pointerdown', ev => {
   else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.sx - b.sx, a.sy - b.sy) || 1, z: cam.z }; if (drag) drag.moved = true; }
   try { cv.setPointerCapture(ev.pointerId); } catch {}
 });
+function clickMark(x, y, foe) { fx.push({ k: 'ring', add: true, flat: true, x, y, r: foe ? 30 : 16, col: foe ? '255,70,50' : '120,255,150', w: 2.5, life: .35, max: .35 }); } // resposta na hora ao clique
+function faceTo(x, y) { const h = g.hero; if (h && !h.dead) { h._face = Math.cos(Math.atan2(y - h.y, x - h.x)); h._faceT = time + .4; } }
+function hoverUpdate() { // quem está sob o mouse agora (para o contorno e o cursor)
+  hoverU = hover && !buildType && g.state === 'play' ? SIM.unitAt(g, hover.x, hover.y) : null;
+  if (hoverU && hoverU.hp <= 0) hoverU = null;
+  cv.classList.toggle('alvo', !!hoverU && !amode && !aiming); cv.classList.toggle('amove', amode);
+}
 cv.addEventListener('pointermove', ev => {
   if (ev.pointerType !== 'touch') hover = worldAt(ev);
   if (!ptrs.has(ev.pointerId)) return;
@@ -2811,10 +2833,15 @@ cv.addEventListener('pointermove', ev => {
   if (!drag.moved && Math.hypot(dx, dy) > 10 * cv.width / cv.getBoundingClientRect().width) drag.moved = true; // passou de um clique: é arrasto
   if (drag.moved) { const o = projO(p.sx, p.sy); cam.x = drag.w.x - o.ox / cam.z; cam.y = drag.w.y - o.oy / cam.z; clampCam(); }
 });
-cv.addEventListener('pointerleave', () => { hover = null; });
+cv.addEventListener('pointerleave', () => { hover = null; hoverU = null; });
 cv.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); pinch = null; drag = null; });
 cv.addEventListener('wheel', ev => { ev.preventDefault(); const p = screenAt(ev); zoomAt(p.sx, p.sy, cam.z * Math.pow(1.0015, -ev.deltaY)); }, { passive: false });
-cv.addEventListener('contextmenu', ev => { ev.preventDefault(); const p = worldAt(ev); aiming = false; SIM.orderAt(g, p.x, p.y); refresh(); });
+function order(p) { // clique de mover/atacar (direito, ou esquerdo no chão): marca na hora e o campeão já vira
+  const u = SIM.unitAt(g, p.x, p.y), m = amode && !u; amode = false;
+  if (m) SIM.attackMove(g, p.x, p.y); else SIM.orderAt(g, p.x, p.y);
+  clickMark(u ? u.x : p.x, u ? u.y : p.y, !!u || m); faceTo(p.x, p.y);
+}
+cv.addEventListener('contextmenu', ev => { ev.preventDefault(); const p = worldAt(ev); aiming = false; order(p); refresh(); });
 cv.addEventListener('pointerup', ev => {
   ptrs.delete(ev.pointerId); if (ptrs.size < 2) pinch = null;
   const d = drag; if (!ptrs.size) drag = null;
@@ -2823,8 +2850,8 @@ cv.addEventListener('pointerup', ev => {
   const s = screenAt(ev), M = mini();
   if (showMini && s.sx >= M.x && s.sx <= M.x + M.w && s.sy >= M.y && s.sy <= M.y + M.h) { centerOn((s.sx - M.x) / M.w * W, (s.sy - M.y) / M.h * H); return; } // minimapa: pula para lá
   const p = worldAt(ev);
-  if (aiming) { SIM.cast(g, aiming, p.x, p.y); aiming = false; refresh(); return; }
-  const S = sockAt(p);
+  if (aiming) { SIM.cast(g, aiming, p.x, p.y); faceTo(p.x, p.y); aiming = false; refresh(); return; }
+  const S = !buildType && !amode && SIM.unitAt(g, p.x, p.y) ? null : sockAt(p); // inimigo em cima de plataforma: o clique é ataque, não seleção
   if (S) {
     const t = SIM.towerAt(g, S.id);
     if (t) { selected = t; selSock = null; buildType = null; }
@@ -2832,7 +2859,7 @@ cv.addEventListener('pointerup', ev => {
     else { selSock = selSock === S.id ? null : S.id; selected = null; }
   } else {
     selected = null; selSock = null; buildType = null;
-    SIM.orderAt(g, p.x, p.y);
+    order(p);
   }
   refresh();
 });
@@ -2908,11 +2935,15 @@ function heroExtras() { // inventário, talentos escolhidos e bônus das caçada
   $('#perks').innerHTML = [tal.length ? `<b>Talentos:</b> ${tal.join(', ')}` : '', hunts.length ? `<b>Caçadas:</b> ${hunts.join(' · ')}` : ''].filter(Boolean).join('<br>');
 }
 
-function useAbility(k) { // habilidade com alvo: entra no modo de mira; sem alvo: lança na hora
+function useAbility(k, fromKey) { // habilidade com alvo: entra no modo de mira (ou lança no mouse, com a mira rápida); sem alvo: lança na hora
   const h = g.hero; if (h.dead || h[k + 'cd'] > 0 || g.state !== 'play') return;
   if (!SIM.AIMED(SIM.heroStats(h)[k])) { SIM.cast(g, k); aiming = false; refresh(); return; }
-  aiming = aiming === k ? false : k; buildType = null; selSock = null; refresh();
+  if (quick && fromKey && hover) { SIM.cast(g, k, hover.x, hover.y); faceTo(hover.x, hover.y); aiming = false; refresh(); return; } // lançamento rápido
+  aiming = aiming === k ? false : k; buildType = null; selSock = null; amode = false; refresh();
 }
+let quick = store.get('quick', false);
+const quickBtn = () => { const b = $('#b-quick'); b.setAttribute('aria-pressed', String(quick)); b.textContent = quick ? 'Mira rápida ligada' : 'Mira rápida'; };
+$('#b-quick').onclick = () => { quick = !quick; store.set('quick', quick); quickBtn(); }; quickBtn();
 for (const k of ['q', 'w', 'r']) $('#b-' + k).onclick = () => { sound.wake(); useAbility(k); };
 $('#b-wave').onclick = () => { sound.wake(); SIM.callWave(g); refresh(); };
 $('#b-pause').onclick = () => { paused = !paused; $('#b-pause').setAttribute('aria-pressed', String(paused)); $('#b-pause').textContent = paused ? 'Continuar' : 'Pausar'; };
@@ -2932,11 +2963,12 @@ document.addEventListener('keydown', ev => {
   if (k === 'g') return buySuggested();
   if (k === 't') return openTalent();
   if (k >= '1' && k <= '5') chooseBuild(ORDER[+k - 1]);
-  else if (k === 'escape') { buildType = null; selected = null; selSock = null; aiming = false; refresh(); }
+  else if (k === 'escape') { buildType = null; selected = null; selSock = null; aiming = false; amode = false; refresh(); }
   else if (k === ' ') { ev.preventDefault(); $('#b-pause').click(); }
   else if (k === 'f') $('#b-speed').click();
   else if (k === 'n') $('#b-wave').click();
-  else if (k === 'q' || k === 'w' || k === 'r') useAbility(k);
+  else if (k === 'q' || k === 'w' || k === 'r') useAbility(k, true);
+  else if (k === 'a' && !g.hero.dead && g.state === 'play') { amode = !amode; aiming = false; buildType = null; refresh(); } // atacar andando: o próximo clique no chão
   else if (k === 'u' && selected) { SIM.upgrade(g, selected); refresh(); }
   else if (k === 's' && selected) { SIM.sell(g, selected); selected = null; refresh(); }
   else if (k.startsWith('arrow')) { ev.preventDefault(); held.add(k); }
@@ -3160,7 +3192,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v44'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v45'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // shortcut: servidor de recados público e gratuito, sem garantia de estar no ar; trocar por um próprio quando o jogo for a público
 const MQTT_LIB = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js', MQTT_URL = 'wss://broker.emqx.io:8084/mqtt', SALA_OK = /^[a-z0-9][a-z0-9_.-]{0,47}$/;
@@ -3257,7 +3289,7 @@ $('#b-pvp').onclick = () => { if (pvp.active) return; pvpRender(); $('#d-pvp').s
 /* ---------- duelo no mesmo mapa (sala por código): dois times iguais, o azul (quem criou a sala) e o vermelho (quem entrou).
    Os dois computadores rodam a MESMA partida, passo a passo, e trocam só os comandos; cada um vê a partida do ponto de vista do próprio time.
    A simulação é exata e sem sorteio, então comandos iguais no mesmo passo dão a mesma partida nos dois lados. ---------- */
-const TICK = 1 / 30, TPT = 2, DUEL_CMDS = ['place', 'upgrade', 'sell', 'buyItem', 'sellItem', 'pickTalent', 'cast', 'orderAt', 'callWave'], SIM0 = {}; // 2 passos por turno = 67 ms
+const TICK = 1 / 30, TPT = 2, DUEL_CMDS = ['place', 'upgrade', 'sell', 'buyItem', 'sellItem', 'pickTalent', 'cast', 'orderAt', 'attackMove', 'callWave'], SIM0 = {}; // 2 passos por turno = 67 ms
 let duel = { on: false, wait: false };
 const duelSend = m => { try { sala2.conn?.send({ duel: m }); } catch {} };
 function duelReset() { duel = { on: false, wait: false, host: !!sala2.host, foeHero: null, guest: null, go: null, rtt: Infinity, t0: 0, delay: 4, tick: 0, acc: 0, sent: -1, got: -1, pend: [], mine: {}, theirs: {}, hash: {}, foeHash: {}, hashOut: null, stall: 0, bad: false }; }
@@ -3300,7 +3332,7 @@ function duelCmd(k, a) { // um comando meu: entra na fila e só vale daqui a alg
   const r = v => v == null ? null : Math.round(v); let c;
   if (k === 'upgrade' || k === 'sell') c = [k, a[0]?.id, a[1] ?? null];
   else if (k === 'cast') c = [k, a[0], r(a[1]), r(a[2])];
-  else if (k === 'orderAt') c = [k, r(a[0]), r(a[1])];
+  else if (k === 'orderAt' || k === 'attackMove') c = [k, r(a[0]), r(a[1])];
   else c = [k, ...a.slice(0, 2)];
   if (duel.pend.length < 12) duel.pend.push(c);
   return true;
@@ -3314,7 +3346,7 @@ function duelExec(c, V) { // roda um comando de um time, no ponto de vista dele;
     else if (k === 'mode') { const t = tw(); if (t && typeof b === 'string' && Object.hasOwn(MODES, b)) t.mode = b; }
     else if (k === 'buyItem' || k === 'sellItem' || k === 'pickTalent') { if (typeof a === 'string' || num(a)) SIM0[k](V, a); }
     else if (k === 'cast') { if (SIM.SLOTS.includes(a)) { if (b == null) SIM0.cast(V, a); else if (num(b) && num(d)) SIM0.cast(V, a, b, d); } }
-    else if (k === 'orderAt') { if (num(a) && num(b)) SIM0.orderAt(V, a, b); }
+    else if (k === 'orderAt' || k === 'attackMove') { if (num(a) && num(b)) SIM0[k](V, a, b); }
   } catch (err) { console.warn('comando recusado', k, err); }
 }
 function duelStep(dt) { // anda a partida em passos fixos; cada turno só roda quando os comandos do outro para ele já chegaram
@@ -3383,7 +3415,7 @@ function frame(now) {
     shake = Math.max(0, shake - dt * 2); coreHit = Math.max(0, coreHit - dt * 1.6);
   } else if (!overlay.hidden) time += dt * .3;
   if (held.size) { const v = wcv.width / cam.z * .7 * dt; cam.x += (held.has('arrowright') - held.has('arrowleft')) * v; cam.y += (held.has('arrowdown') - held.has('arrowup')) * v; clampCam(); }
-  drain(); draw(); hudUpdate(); heroExtras(); refresh(); drawPortrait(); pvpTick(); sugUpdate();
+  hoverUpdate(); drain(); draw(); hudUpdate(); heroExtras(); refresh(); drawPortrait(); pvpTick(); sugUpdate();
   requestAnimationFrame(frame);
 }
 if (document.fonts) document.fonts.ready.then(resize);
