@@ -1,0 +1,106 @@
+{
+ "ANIM_K": {
+  "torvald": 1.125,
+  "varek": 1.213,
+  "zarin": 1.136,
+  "nayla": 1.243,
+  "kesh": 1.119,
+  "ragna": 1.197
+ },
+ "VFX_META": {
+  "prisao": {
+   "n": 6,
+   "ar": 0.913
+  },
+  "muralha": {
+   "n": 6,
+   "ar": 0.893
+  },
+  "chuva": {
+   "n": 6,
+   "ar": 1.008
+  },
+  "egide": {
+   "n": 6,
+   "ar": 0.913
+  },
+  "escudo": {
+   "n": 6,
+   "ar": 0.948
+  },
+  "fortaleza": {
+   "n": 6,
+   "ar": 0.893
+  },
+  "bastiao": {
+   "n": 6,
+   "ar": 1.199
+  },
+  "virote": {
+   "n": 6,
+   "ar": 1.063
+  },
+  "armadilha": {
+   "n": 6,
+   "ar": 0.848
+  },
+  "saraivada": {
+   "n": 6,
+   "ar": 1.008
+  },
+  "fogo": {
+   "n": 6,
+   "ar": 1.063
+  },
+  "chamas": {
+   "n": 6,
+   "ar": 1.0
+  },
+  "meteoro": {
+   "n": 6,
+   "ar": 0.981
+  },
+  "raizes": {
+   "n": 6,
+   "ar": 1.199
+  },
+  "brotos": {
+   "n": 6,
+   "ar": 1.014
+  },
+  "floresta": {
+   "n": 6,
+   "ar": 1.014
+  },
+  "sombra": {
+   "n": 6,
+   "ar": 0.899
+  },
+  "leque": {
+   "n": 6,
+   "ar": 0.848
+  },
+  "marca": {
+   "n": 6,
+   "ar": 0.981
+  },
+  "salto": {
+   "n": 6,
+   "ar": 0.948
+  },
+  "furia": {
+   "n": 6,
+   "ar": 1.0
+  },
+  "redemoinho": {
+   "n": 6,
+   "ar": 0.899
+  }
+ },
+ "faltou": [],
+ "obs": {
+  "nayla": "quadro 3 do passo repete o 1 (o Gemini tirou o cajado nele)",
+  "zarin": "quadro 3 repete o 1 e o 4 (preparo) repete o 0: o Gemini tirou o cajado e cobriu o rosto nos originais",
+  "bastiao": "um pilar de pedra subindo (não um anel): a folha com anel veio com fundo claro, inútil para brilho"
+ }
+}
