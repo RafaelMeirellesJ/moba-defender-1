@@ -1043,7 +1043,7 @@ const SIM = (() => {
     g.gold -= c; t.spent += c; t.lvl++; if (t.lvl === 3) t.spec = spec; t.maxHp = t.hp = TOWER_HP[t.lvl]; // melhorar também conserta
     g.events.push({ k: 'upgrade', x: t.x, y: t.y }); return true;
   }
-  const sellValue = (t, g) => g && t.born === g.wave && t.hp >= t.maxHp ? t.spent : Math.floor(t.spent * 0.7 * Math.max(0.3, t.hp / t.maxHp)); // construída nesta rodada e inteira: devolve tudo
+  const sellValue = (t, g) => g && !g.duel && t.born === g.wave && t.hp >= t.maxHp ? t.spent : Math.floor(t.spent * 0.7 * Math.max(0.3, t.hp / t.maxHp)); // construída nesta rodada e inteira: devolve tudo (só nos modos sozinhos)
   function sell(g, t) {
     const i = g.towers.indexOf(t); if (i < 0) return 0;
     const v = sellValue(t, g); g.towers.splice(i, 1); g.gold += v;
@@ -1295,8 +1295,10 @@ const SIM = (() => {
       const n = now - (e.ccAt ?? -99) < 6 ? (e.ccN || 0) + 1 : 0; e.ccAt = now; e.ccN = n; t *= [1, 0.5, 0.25][n] ?? 0;
       if (n >= 2) e.ccImm = now + t + 1; if (t > 0) e.stunT = Math.max(e.stunT || 0, t); return;
     }
-    if (e.stunT > 0 || e.ccRest > 0) return; // resistência a controle: atordoado não renova, e depois fica imune por CC_REST s (senão torres de controle prendem a horda para sempre)
-    const E = ENEMIES[e.type]; e.stunT = E.boss || E.champ ? t / 2 : t;
+    const E = ENEMIES[e.type], dur = E.boss || E.champ ? t / 2 : t;
+    if (!(e.lane >= 0) || e.dir) { e.stunT = Math.max(e.stunT || 0, dur); return; } // criaturas da mata e soldados do duelo: regra antiga
+    if (e.stunT > 0 || e.ccRest > 0) return; // ondas: atordoado não renova, e depois fica imune por CC_REST s (senão torres de controle prendem a horda para sempre)
+    e.stunT = dur;
   }
   function towerBuff(g, t, f) { // soma dos reforços ativos que alcançam esta torre
     let v = 0;
@@ -3158,7 +3160,7 @@ function newRun(mode = 'classico') {
   overlay.hidden = true; refresh(true); if (R3) centerOn(g.hero.x + 220, g.hero.y - 140); else centerOn(800, 860); // no 3D a vista é mais fechada: começa no campeão
 }
 function endGame() {
-  if (duel.on) return pvpEnd(g.state === 'won', g.state === 'won' ? `O Núcleo de ${nickOf(pvp.foeP) || 'seu adversário'} caiu.` : 'Seu Núcleo caiu.');
+  if (duel.on) return pvpEnd(g.state === 'won', g.state === 'won' ? `O Núcleo de ${esc(nickOf(pvp.foeP)) || 'seu adversário'} caiu.` : 'Seu Núcleo caiu.');
   if (pvp.active) return pvpEnd(false, 'Seu Núcleo caiu.');
   if (g.arena) { const won = g.state === 'won', m = Math.floor(g.t / 60);
     showOverlay(`<h2>${won ? 'Vitória!' : 'Derrota'}</h2><div class="rule"></div><p>${won ? `O Núcleo do bot caiu em ${m} min, na rodada ${g.wave}.` : `Seu Núcleo caiu na rodada ${g.wave}, depois de ${m} min.`} ${SIM.HEROES[g.hero.id].name} chegou ao nível ${g.hero.lvl}.</p><div class="row"><button class="primary" id="o-again">Voltar</button></div>`);
@@ -3371,7 +3373,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v55'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v56'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).
