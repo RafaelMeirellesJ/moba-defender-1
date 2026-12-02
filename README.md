@@ -2,6 +2,19 @@
 
 Jogo de defesa de torres com campeões, para navegador. Três rotas, 10 campeões, itens com receita, arena contra bot e duelo online no mesmo mapa, por código de sala.
 
+## Modos
+
+- **Clássico:** 40 rodadas, com fim. Vence quem segurar o Núcleo até a rodada 40.
+- **Survival:** ondas sem fim; o recorde é o número de rodadas. Além do Clássico, tem:
+  - o campeão continua subindo depois do nível 18 (+2% de dano e de vida por nível);
+  - o ouro por abate acompanha a dificuldade da rodada;
+  - juros de 5% do ouro guardado no fim de cada rodada (até 10 × a rodada);
+  - +1 de vida máxima no Núcleo a cada chefe derrubado;
+  - torres com nível 6.
+- **Arena contra o bot** e **duelo online**, descritos mais abaixo.
+
+Nos modos sozinhos, cada rodada termina com ouro garantido (25 + 3 × a rodada), e uma torre construída na rodada atual devolve 100% ao ser vendida (depois, 70%). A vida das ondas segue uma curva suave (`HORDE` no código), em vez de variar aos saltos.
+
 **Jogar:** https://rafaelmeirellesj.github.io/moba-defender-1/ (versão original: https://jpschwab.github.io/moba-defender/)
 
 ## Como o jogo é feito
