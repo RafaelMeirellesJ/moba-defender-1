@@ -985,7 +985,7 @@ const SIM = (() => {
     g.allies = g.allies.filter(a => { if (a.hp > 0) return true; g.events.push({ k: 'allydown', x: a.x, y: a.y }); return false; });
   }
   const CLASSIC_WAVES = 40; // o Clássico termina na rodada 40; o Survival não tem fim
-  const SURV = { gold: 0.15, lateFrom: 60, late: 0.025 }; // Survival: ouro por abate × curva da rodada ^ gold; depois da rodada lateFrom, a vida das ondas ganha +late por rodada (como o freeplay do BTD6)
+  const SURV = { gold: 0.15, lateFrom: 60, late: 0.01 }; // Survival: ouro por abate × curva da rodada ^ gold; depois da rodada lateFrom, a vida das ondas ganha +late por rodada (como o freeplay do BTD6)
   const lateHp = (g, wave) => g.mode === 'survival' ? 1 + SURV.late * Math.max(0, wave - SURV.lateFrom) : 1;
   function newGame(heroId = 'kaela', mode = 'classico') {
     if (!HEROES[heroId]) heroId = 'kaela';

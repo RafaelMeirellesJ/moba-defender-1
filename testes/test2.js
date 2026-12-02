@@ -173,7 +173,7 @@ const { TOWERS, SOCKETS, LANES } = SIM;
   assert(Math.abs(SIM.heroStats(s.hero).dmg / d18 - 1.1) < 0.02 && Math.abs(SIM.heroStats(s.hero).hp / h18 - 1.1) < 0.01, 'cada nível acima do 18 dá +2% de dano e de vida');
   const ouro = g => { g.wave = 40; const e = { id: 1, type: 'soldier', hp: 1, maxHp: 1, wave: 40, x: 0, y: 0, lane: 0, d: 0 }; g.enemies = [e]; const o = g.gold; SIM.hurt(g, e, 10, 'phys'); return g.gold - o; };
   const gs = ouro(s), gc = ouro(c), k = SIM.hpScale(40) ** SIM.SURV.gold; assert(gs > gc && Math.abs(gs / gc - k) < 0.25, `ouro por abate na rodada 40: Survival ${gs}, Clássico ${gc} (×${k.toFixed(2)})`);
-  assert(SIM.lateHp(s, SIM.SURV.lateFrom) === 1 && SIM.lateHp(s, SIM.SURV.lateFrom + 40) > 1.5 && SIM.lateHp(c, 200) === 1, 'Survival: depois da rodada 60 a vida das ondas acelera; no Clássico, não');
+  assert(SIM.lateHp(s, SIM.SURV.lateFrom) === 1 && Math.abs(SIM.lateHp(s, SIM.SURV.lateFrom + 40) - (1 + 40 * SIM.SURV.late)) < 1e-9 && SIM.SURV.late > 0 && SIM.lateHp(c, 200) === 1, 'Survival: depois da rodada 60 a vida das ondas acelera; no Clássico, não');
   const j = SIM.newGame('kaela', 'survival'); j.wave = 10; j.gold = 1000; SIM.callWave(j); assert(j.gold >= 1000 + SIM.ROUND_GOLD(10) + 50, 'juros: 5% do ouro guardado');
   const b = SIM.newGame('kaela', 'survival'), boss = { id: 2, type: 'colossus', hp: 1, maxHp: 1, wave: 10, x: 0, y: 0, lane: 0, d: 0 }; b.enemies = [boss]; SIM.hurt(b, boss, 10, 'phys');
   assert(b.maxLives === 21 && b.lives === 21, 'chefe derrubado: +1 de vida máxima no Núcleo');
