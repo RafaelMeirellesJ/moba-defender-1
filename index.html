@@ -427,6 +427,23 @@ body.ov .hud, body.ov .dock, body.ov .pvpbar { visibility: hidden; }
 <script id="sim">
 // Simulação pura, sem DOM: roda igual no navegador e no teste (node).
 const SIM = (() => {
+  // Matemática exata. O duelo online depende de os dois aparelhos calcularem a MESMA partida, mas Math.hypot, sin, cos, atan2 e **
+  // podem dar resultados diferentes no último dígito em cada navegador (Chrome, Safari, Firefox; iPhone e Android). Aqui dentro só
+  // entram + − × ÷ e Math.sqrt, que o padrão IEEE obriga a darem o mesmo resultado em qualquer aparelho. O test_duelo.js proíbe as outras.
+  const PI = Math.PI, hyp = (x, y) => Math.sqrt(x * x + y * y);
+  const atanS = z => { // atan para 0 ≤ z ≤ 1: três vezes atan(z) = 2·atan(z / (1 + √(1+z²))) deixam z ≤ 0,1, e aí a série basta (erro < 1e-13)
+    for (let i = 0; i < 3; i++) z = z / (1 + Math.sqrt(1 + z * z));
+    const z2 = z * z; return 8 * z * (1 - z2 * (1 / 3 - z2 * (1 / 5 - z2 * (1 / 7 - z2 * (1 / 9 - z2 / 11)))));
+  };
+  const atan2 = (y, x) => {
+    if (x === 0 && y === 0) return 0;
+    const ax = Math.abs(x), ay = Math.abs(y), a = ay <= ax ? atanS(ay / ax) : PI / 2 - atanS(ax / ay), r = x < 0 ? PI - a : a;
+    return y < 0 ? -r : r;
+  };
+  const sinS = x => { const x2 = x * x; return x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72 * (1 - x2 / 110 * (1 - x2 / 156)))))); }; // |x| ≤ π/4
+  const cosS = x => { const x2 = x * x; return 1 - x2 / 2 * (1 - x2 / 12 * (1 - x2 / 30 * (1 - x2 / 56 * (1 - x2 / 90 * (1 - x2 / 132))))); };
+  const sin = t => { t -= 2 * PI * Math.round(t / (2 * PI)); const q = Math.round(t / (PI / 2)), r = t - q * (PI / 2); return [sinS(r), cosS(r), -sinS(r), -cosS(r)][(q % 4 + 4) % 4]; };
+  const cos = t => sin(t + PI / 2);
   const W = 2240, H = 1400;
   const BASE = { x: 190, y: 1215 }, SPAWN = { x: 2050, y: 185 };
   const LANE_NAMES = ['Superior', 'Meio', 'Inferior'];
@@ -451,7 +468,7 @@ const SIM = (() => {
     const P = [pts[0], ...pts, pts[pts.length - 1]], out = [];
     for (let i = 1; i < P.length - 2; i++) {
       const p0 = P[i - 1], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2];
-      const n = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
+      const n = Math.max(2, Math.ceil(hyp(p2[0] - p1[0], p2[1] - p1[1]) / step));
       for (let k = 0; k < n; k++) {
         const t = k / n, t2 = t * t, t3 = t2 * t;
         const f = j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3);
@@ -462,7 +479,7 @@ const SIM = (() => {
   }
   function mkPath(raw) {
     const pts = smooth(raw), cum = [0];
-    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + hyp(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     return { pts, cum, len: cum[cum.length - 1] };
   }
   const MOUTH = [2068, 128]; // boca do portal, no fundo do canto superior direito
@@ -473,9 +490,9 @@ const SIM = (() => {
     let lo = 0, hi = cum.length - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
     const a = pts[lo], b = pts[hi], f = (d - cum[lo]) / ((cum[hi] - cum[lo]) || 1);
-    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, Math.atan2(b[1] - a[1], b[0] - a[0])];
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, atan2(b[1] - a[1], b[0] - a[0])];
   }
-  const distTo = (x, y, L) => { let m = Infinity; for (const p of L.pts) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < m) m = d; } return Math.sqrt(m); };
+  const distTo = (x, y, L) => { let m = Infinity; for (const p of L.pts) { const dx = p[0] - x, dy = p[1] - y, d = dx * dx + dy * dy; if (d < m) m = d; } return Math.sqrt(m); };
   const laneDist = (x, y) => Math.min(...LANES.map(L => distTo(x, y, L)));
 
   // plataformas de construção: geradas ao longo das rotas, longe da estrada, do rio e umas das outras
@@ -483,22 +500,22 @@ const SIM = (() => {
   for (const [li, L] of LANES.entries()) for (let d = 150 + L.len - LEN0[li]; d < L.len - 90; d += 90) {
     const [x, y, a] = posAt(L, d);
     for (const s of [1, -1]) {
-      const sx = x - Math.sin(a) * s * 74, sy = y + Math.cos(a) * s * 74;
+      const sx = x - sin(a) * s * 74, sy = y + cos(a) * s * 74;
       if (sx < 40 || sy < 40 || sx > W - 40 || sy > H - 40) continue;
       if (laneDist(sx, sy) < 62 || distTo(sx, sy, RIVER) < 66) continue;
-      if (Math.hypot(sx - BASE.x, sy - BASE.y) < 125 || Math.hypot(sx - SPAWN.x, sy - SPAWN.y) < 140) continue;
-      if (CAMPS.some(c => Math.hypot(c.x - sx, c.y - sy) < 110)) continue;
-      if (SOCKETS.some(o => Math.hypot(o.x - sx, o.y - sy) < 84)) continue;
+      if (hyp(sx - BASE.x, sy - BASE.y) < 125 || hyp(sx - SPAWN.x, sy - SPAWN.y) < 140) continue;
+      if (CAMPS.some(c => hyp(c.x - sx, c.y - sy) < 110)) continue;
+      if (SOCKETS.some(o => hyp(o.x - sx, o.y - sy) < 84)) continue;
       SOCKETS.push({ id: SOCKETS.length, x: Math.round(sx), y: Math.round(sy) });
     }
   }
   // plataformas especiais nos melhores pontos: colina (+20% de alcance) e altar (+25% de dano)
   {
-    const cover = S => { let v = 0; for (const [li, L] of LANES.entries()) for (let d = L.len - LEN0[li]; d < L.len; d += 20) { const [x, y] = posAt(L, d); if (Math.hypot(x - S.x, y - S.y) < 190) v++; } return v; };
+    const cover = S => { let v = 0; for (const [li, L] of LANES.entries()) for (let d = L.len - LEN0[li]; d < L.len; d += 20) { const [x, y] = posAt(L, d); if (hyp(x - S.x, y - S.y) < 190) v++; } return v; };
     const picked = [];
     for (const [S] of SOCKETS.map(S => [S, cover(S)]).sort((a, b) => b[1] - a[1])) {
       if (picked.length >= 10) break;
-      if (!picked.some(o => Math.hypot(o.x - S.x, o.y - S.y) < 380)) picked.push(S);
+      if (!picked.some(o => hyp(o.x - S.x, o.y - S.y) < 380)) picked.push(S);
     }
     picked.forEach((S, i) => { S.bonus = i % 2 ? 'altar' : 'hill'; });
   }
@@ -833,14 +850,14 @@ const SIM = (() => {
   const HERO_HOME = { x: BASE.x + 120, y: BASE.y - 80 };
 
   const BAL = { hpLin: 0.11, hpQuad: 0.0045, bounty: 1.5, champDmg: 0.5, gold0: 300, speed: 1.15 }; // calibragem (ajustada com robôs)
-  const hpScale = n => 1 + BAL.hpLin * (n - 1) + BAL.hpQuad * (n - 1) ** 2;
+  const hpScale = n => 1 + BAL.hpLin * (n - 1) + BAL.hpQuad * (n - 1) * (n - 1);
   const bossScale = n => 1 + 0.08 * (n - 1); // chefes crescem devagar, senão viram muro
   const champScale = n => 1 + 0.15 * (n - 1);
   const roundLanes = n => n <= 3 ? [1] : n <= 6 ? [1, n % 2 ? 0 : 2] : n <= 12 ? [[0, 1], [1, 2], [0, 2]][n % 3] : [0, 1, 2];
   // Orçamento de vida da horda por rodada (sem campeões e chefes, que são os picos de propósito). Os tipos de inimigo variam como antes,
   // mas a quantidade se ajusta para a vida seguir uma curva suave, em vez do serrote de quando tipos inteiros ligavam e desligavam.
   // Curva ajustada aos números antigos: mesma vida total nas rodadas 1–60. As 3 primeiras ficam como eram.
-  const HORDE = n => 148.7 * n ** 0.935;
+  const HORDE = n => 148.7 * n ** 0.935; // só nos modos sozinhos (não roda no duelo)
   function roundGroups(n) {
     const G = rawGroups(n); if (n <= 3) return G;
     const special = t => ENEMIES[t].boss || ENEMIES[t].champ, crua = ([t, c]) => c * (ENEMIES[t].hp + (ENEMIES[t].split ? ENEMIES[t].split.n * ENEMIES[ENEMIES[t].split.type].hp : 0));
@@ -916,8 +933,8 @@ const SIM = (() => {
     const n = g.wave, k = hpScale(n);
     for (let L = 0; L < 3; L++) { const lane = LANE_ROUTES[L][n % 2]; for (let i = 0; i < 3 + Math.floor(n / 4); i++) g.arena.aq.push({ at: g.t + 0.6 + i * 1.1, lane, k }); }
     const want = Math.min(16, Math.round((2 + n * 0.8) * g.arena.A.towers)), lvl = Math.min(2, Math.floor(n / 6));
-    const free = SOCKETS.filter(S => !towerAt(g, S.id) && !g.etowers.some(t => t.sock === S.id) && Math.hypot(S.x - SPAWN.x, S.y - SPAWN.y) < 1150 && Math.hypot(S.x - BASE.x, S.y - BASE.y) > 900)
-      .sort((a, b) => Math.hypot(a.x - SPAWN.x, a.y - SPAWN.y) - Math.hypot(b.x - SPAWN.x, b.y - SPAWN.y));
+    const free = SOCKETS.filter(S => !towerAt(g, S.id) && !g.etowers.some(t => t.sock === S.id) && hyp(S.x - SPAWN.x, S.y - SPAWN.y) < 1150 && hyp(S.x - BASE.x, S.y - BASE.y) > 900)
+      .sort((a, b) => hyp(a.x - SPAWN.x, a.y - SPAWN.y) - hyp(b.x - SPAWN.x, b.y - SPAWN.y));
     while (g.etowers.length < want && free.length) {
       const S = free.splice(Math.floor(free.length * ((g.etowers.length * 0.37) % 1)), 1)[0], type = ORDER[g.etowers.length % 4];
       g.etowers.push({ id: g.nextId++, sock: S.id, type, lvl, x: S.x, y: S.y, hp: TOWER_HP[lvl] * 1.3, maxHp: TOWER_HP[lvl] * 1.3, cd: 1, ang: Math.PI / 2, etower: true });
@@ -959,12 +976,12 @@ const SIM = (() => {
       if (a.stunT > 0) { a.stunT -= dt; continue; }
       a.cd -= dt;
       let tgt = null, bd = ALLY.range + 14;
-      for (const e of foesGround) { if (e.hp <= 0) continue; const d = Math.hypot(e.x - a.x, e.y - a.y) - ENEMIES[e.type].r; if (d < bd) { bd = d; tgt = e; } }
-      if (!tgt) for (const t of g.etowers) if (Math.hypot(t.x - a.x, t.y - a.y) < 70) { tgt = t; break; }
-      if (!tgt && Math.hypot(g.ecore.x - a.x, g.ecore.y - a.y) < 70) tgt = g.ecore;
+      for (const e of foesGround) { if (e.hp <= 0) continue; const d = hyp(e.x - a.x, e.y - a.y) - ENEMIES[e.type].r; if (d < bd) { bd = d; tgt = e; } }
+      if (!tgt) for (const t of g.etowers) if (hyp(t.x - a.x, t.y - a.y) < 70) { tgt = t; break; }
+      if (!tgt && hyp(g.ecore.x - a.x, g.ecore.y - a.y) < 70) tgt = g.ecore;
       a.fighting = !!tgt;
       if (tgt) {
-        a.ang = Math.atan2(tgt.y - a.y, tgt.x - a.x);
+        a.ang = atan2(tgt.y - a.y, tgt.x - a.x);
         if (a.cd <= 0) { a.cd = ALLY.rate; if (tgt.ecore) hitECore(g, a.dmg); else if (tgt.etower) hitETower(g, tgt, a.dmg); else hurt(g, tgt, a.dmg, 'phys', 0, a); g.events.push({ k: 'aswing', id: a.id }); }
         continue;
       }
@@ -974,11 +991,11 @@ const SIM = (() => {
     for (const t of g.etowers) {
       if ((t.cd -= dt) > 0) continue;
       const S = TOWERS[t.type].levels[t.lvl], range = Math.min(S.range, 190); let tgt = null, bd = range;
-      for (const a of g.allies) { const d = Math.hypot(a.x - t.x, a.y - t.y); if (a.hp > 0 && d < bd) { bd = d; tgt = a; } }
-      if (!tgt && !h.dead && Math.hypot(h.x - t.x, h.y - t.y) < range) tgt = h;
+      for (const a of g.allies) { const d = hyp(a.x - t.x, a.y - t.y); if (a.hp > 0 && d < bd) { bd = d; tgt = a; } }
+      if (!tgt && !h.dead && hyp(h.x - t.x, h.y - t.y) < range) tgt = h;
       if (!tgt) { t.cd = 0.2; continue; }
-      t.cd = Math.max(1, S.rate); t.ang = Math.atan2(tgt.y - t.y, tgt.x - t.x);
-      const dmg = (S.dmg * (S.chain ? 1.4 : 1) * 0.8 + 4) * (tgt === h ? 1.1 : 1) * hpScale(g.wave) ** 0.5;
+      t.cd = Math.max(1, S.rate); t.ang = atan2(tgt.y - t.y, tgt.x - t.x);
+      const dmg = (S.dmg * (S.chain ? 1.4 : 1) * 0.8 + 4) * (tgt === h ? 1.1 : 1) * Math.sqrt(hpScale(g.wave));
       if (tgt === h) hitHero(g, dmg); else tgt.hp -= dmg;
       g.events.push({ k: 'eshot', x0: t.x, y0: t.y - 40, x1: tgt.x, y1: tgt.y, type: 'drask', splash: 0, id: t.id, tower: true });
     }
@@ -1013,7 +1030,7 @@ const SIM = (() => {
   }
 
   const towerAt = (g, sock) => g.towers.find(t => t.sock === sock);
-  const canBuild = (g, sock) => { const S = SOCKETS[sock]; return !!S && (!g.duel || Math.hypot(S.x - g.home.x, S.y - g.home.y) < Math.hypot(S.x - g.foe.home.x, S.y - g.foe.home.y)); };
+  const canBuild = (g, sock) => { const S = SOCKETS[sock]; return !!S && (!g.duel || hyp(S.x - g.home.x, S.y - g.home.y) < hyp(S.x - g.foe.home.x, S.y - g.foe.home.y)); };
   const canPlace = (g, sock, type) => SOCKETS[sock] && !towerAt(g, sock) && !(g.etowers || []).some(t => t.sock === sock) && canBuild(g, sock) && g.gold >= TOWERS[type].levels[0].cost;
   function place(g, sock, type) {
     if (!canPlace(g, sock, type)) return null;
@@ -1099,7 +1116,7 @@ const SIM = (() => {
     if (E.neutral) { e.aggro = true; e.by = g.side; } // no duelo a criatura persegue e premia quem a atacou
     if (src && src.sock != null) { // torre: Bênção Rúnica e aura do campeão
       if (g.runeT > 0) dmg *= 1.25;
-      if (g.aura && !g.hero.dead && Math.hypot(g.hero.x - src.x, g.hero.y - src.y) <= 260) dmg *= 1 + g.aura;
+      if (g.aura && !g.hero.dead && hyp(g.hero.x - src.x, g.hero.y - src.y) <= 260) dmg *= 1 + g.aura;
       dmg *= 1 + towerBuff(g, src, 'dmg');
     }
     if (src === g.hero && g.bossDmg && (E.boss || E.champ)) dmg *= 1 + g.bossDmg;
@@ -1112,7 +1129,7 @@ const SIM = (() => {
     if (e.hp <= 0 && e.hero && e.revive && !(e.reviveAt > g.t)) { e.hp = e.maxHp * 0.4; e.reviveAt = g.t + 120; e.view.events.push({ k: 'revive', x: e.x, y: e.y }); return dealt; }
     if (e.hp <= 0) {
       if (e.hero) { e.hp = 0; e.dead = true; e.respawn = Math.min(30, 6 + 1.2 * e.lvl); /* renascer demora mais no fim da partida */ e.tx = e.ty = null; e.focus = null; e.view.events.push({ k: 'herodown', x: e.x, y: e.y }); } // campeão do outro time cai e renasce na base dele
-      const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0)) * (g.mode === 'survival' && !E.neutral ? hpScale(e.wave || 1) ** SURV.gold : 1) * (g.duel && src ? src === g.coreSrc ? 0.25 : src.sock != null ? 0.5 : 1 : 1)); /* no duelo, o que morre no Núcleo ou na torre paga pouco: empurrar a rota não pode enriquecer quem só defende */ g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty);
+      const gold = Math.round(E.bounty * BAL.bounty * (1 + (g.goldP || 0)) * (g.mode === 'survival' && !E.neutral ? hpScale(e.wave || 1) ** SURV.gold : 1) * (g.duel && src ? src === g.coreSrc ? 0.25 : src.sock != null ? 0.5 : 1 : 1)); /* no duelo, o que morre no Núcleo ou na torre paga pouco: empurrar a rota não pode enriquecer quem só defende */ g.gold += gold; g.kills++; if (src) src.kills++; gainXp(g, E.bounty); // ** só nos modos sozinhos (Survival)
       g.events.push({ k: 'kill', x: e.x, y: e.y, gold, type: e.type, ang: e.ang, id: e.id });
       if (E.boss && g.mode === 'survival') { g.maxLives++; g.lives++; g.events.push({ k: 'corelife', n: g.maxLives }); } // chefe derrubado: Núcleo mais forte
       if (E.split) for (let i = 0; i < E.split.n; i++) spawn(g, E.split.type, e.wave, e.lane, Math.max(0, e.d + (i - 1) * 12));
@@ -1133,42 +1150,42 @@ const SIM = (() => {
   // campeão inimigo: se o campeão do jogador ou uma torre estiver ao alcance, para e luta
   function champFight(g, e, C, dt) {
     const h = g.hero; let tgt = null;
-    if (!h.dead && Math.hypot(h.x - e.x, h.y - e.y) <= C.range) tgt = h;
-    else { let bd = C.range; for (const t of [...g.towers, ...(g.allies || [])]) { if (t.hp <= 0) continue; const d = Math.hypot(t.x - e.x, t.y - e.y); if (d <= bd) { bd = d; tgt = t; } } }
+    if (!h.dead && hyp(h.x - e.x, h.y - e.y) <= C.range) tgt = h;
+    else { let bd = C.range; for (const t of [...g.towers, ...(g.allies || [])]) { if (t.hp <= 0) continue; const d = hyp(t.x - e.x, t.y - e.y); if (d <= bd) { bd = d; tgt = t; } } }
     e.fighting = !!tgt;
     if (!tgt) return false;
-    e.ang = Math.atan2(tgt.y - e.y, tgt.x - e.x);
+    e.ang = atan2(tgt.y - e.y, tgt.x - e.x);
     if ((e.acd -= dt) <= 0) {
       e.acd = C.rate;
       const dmg = (e.cdmg || C.dmg) * BAL.champDmg * (1 + 0.05 * (e.wave - 1));
-      const victims = C.splash ? [...(h.dead ? [] : [h]), ...g.towers].filter(o => Math.hypot(o.x - tgt.x, o.y - tgt.y) <= C.splash) : [tgt];
+      const victims = C.splash ? [...(h.dead ? [] : [h]), ...g.towers].filter(o => hyp(o.x - tgt.x, o.y - tgt.y) <= C.splash) : [tgt];
       for (const v of victims) v === h ? hitHero(g, dmg) : v.ally ? (v.hp -= dmg * 2) : hitTower(g, v, dmg);
       g.events.push({ k: 'eshot', x0: e.x, y0: e.y, x1: tgt.x, y1: tgt.y, type: e.type, splash: C.splash || 0, id: e.id });
     }
     return true;
   }
   function invaderAI(g, e, E, dt) { // campeão adversário: caça o seu campeão, luta, solta habilidades e foge quando está quase morto
-    const h = g.hero, dh = h.dead ? Infinity : Math.hypot(h.x - e.x, h.y - e.y), sp = e.speed * (1 - e.slow);
-    const go = (tx, ty, k = 1) => { const d = Math.hypot(tx - e.x, ty - e.y) || 1, mv = Math.min(d, sp * k * dt); e.x += (tx - e.x) / d * mv; e.y += (ty - e.y) / d * mv; e.ang = Math.atan2(ty - e.y, tx - e.x); return d; };
+    const h = g.hero, dh = h.dead ? Infinity : hyp(h.x - e.x, h.y - e.y), sp = e.speed * (1 - e.slow);
+    const go = (tx, ty, k = 1) => { const d = hyp(tx - e.x, ty - e.y) || 1, mv = Math.min(d, sp * k * dt); e.x += (tx - e.x) / d * mv; e.y += (ty - e.y) / d * mv; e.ang = atan2(ty - e.y, tx - e.x); return d; };
     if (!e.flee && e.hp < e.maxHp * 0.25) { e.flee = true; g.events.push({ k: 'flee', x: e.x, y: e.y, hero: E.invader }); }
     if (e.flee) { e.fighting = false; if (go(SPAWN.x, SPAWN.y, 1.35) < 30) { e.hp = 0; g.events.push({ k: 'escaped', hero: E.invader }); } return true; }
     if ((e.scd = (e.scd ?? 3) - dt) <= 0) { // habilidade: área no alvo, atordoa o seu campeão
-      const tgt = dh < 260 ? h : g.towers.find(t => Math.hypot(t.x - e.x, t.y - e.y) < 260);
+      const tgt = dh < 260 ? h : g.towers.find(t => hyp(t.x - e.x, t.y - e.y) < 260);
       if (tgt) {
         e.scd = 7; const dmg = e.cdmg * BAL.champDmg * 3, tx = tgt.x, ty = tgt.y;
-        for (const v of [...(h.dead ? [] : [h]), ...g.towers]) if (Math.hypot(v.x - tx, v.y - ty) <= 110) { if (v === h) { hitHero(g, dmg); h.stunT = Math.max(h.stunT || 0, 0.9); } else hitTower(g, v, dmg); }
+        for (const v of [...(h.dead ? [] : [h]), ...g.towers]) if (hyp(v.x - tx, v.y - ty) <= 110) { if (v === h) { hitHero(g, dmg); h.stunT = Math.max(h.stunT || 0, 0.9); } else hitTower(g, v, dmg); }
         e.slot = ((e.slot || 0) + 1) % 3; g.events.push({ k: 'ab', foe: true, slot: SLOTS[e.slot], hero: E.invader, kind: 'blast', x: tx, y: ty, r: 110, id: e.id });
       }
     }
     if (g.arena && E.invader === g.arena.hero) { // na arena: defende a base, depois luta com quem estiver perto, senão empurra
       const mine = [...(h.dead ? [] : [h]), ...g.allies.filter(a => a.hp > 0)];
-      const atBase = mine.filter(u => Math.hypot(u.x - SPAWN.x, u.y - SPAWN.y) < 520).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0];
-      const near = mine.filter(u => Math.hypot(u.x - e.x, u.y - e.y) < (u === h ? 520 : 300)).sort((a, b) => (b === h) - (a === h) || Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0];
+      const atBase = mine.filter(u => hyp(u.x - SPAWN.x, u.y - SPAWN.y) < 520).sort((a, b) => hyp(a.x - e.x, a.y - e.y) - hyp(b.x - e.x, b.y - e.y))[0];
+      const near = mine.filter(u => hyp(u.x - e.x, u.y - e.y) < (u === h ? 520 : 300)).sort((a, b) => (b === h) - (a === h) || hyp(a.x - e.x, a.y - e.y) - hyp(b.x - e.x, b.y - e.y))[0];
       const tgt = atBase || near;
       if (tgt) {
-        e.off = true; const d = Math.hypot(tgt.x - e.x, tgt.y - e.y);
+        e.off = true; const d = hyp(tgt.x - e.x, tgt.y - e.y);
         if (d > E.champ.range * 0.9) { e.fighting = false; go(tgt.x, tgt.y, d > 400 ? 2.6 : 1.4); return true; }
-        e.fighting = true; e.ang = Math.atan2(tgt.y - e.y, tgt.x - e.x);
+        e.fighting = true; e.ang = atan2(tgt.y - e.y, tgt.x - e.x);
         if ((e.acd -= dt) <= 0) { e.acd = E.champ.rate; const dmg = e.cdmg * BAL.champDmg; if (tgt === h) hitHero(g, dmg); else tgt.hp -= dmg * 2; g.events.push({ k: 'eshot', x0: e.x, y0: e.y, x1: tgt.x, y1: tgt.y, type: e.type, splash: 0, id: e.id }); }
         return true;
       }
@@ -1192,7 +1209,7 @@ const SIM = (() => {
     let best = null, bv = -Infinity;
     for (const e of g.enemies) {
       if (e.hp <= 0 || (ENEMIES[e.type].flying && !air)) continue;
-      const dist = Math.hypot(e.x - t.x, e.y - t.y); if (dist > S.range) continue;
+      const dist = hyp(e.x - t.x, e.y - t.y); if (dist > S.range) continue;
       const pr = e.lane < 0 ? 0.5 : g.flip ? 1 - progress(e) : progress(e); // o time vermelho defende o outro lado das rotas
       const v = t.mode === 'first' ? pr : t.mode === 'last' ? -pr : t.mode === 'strong' ? e.hp : -dist;
       if (v > bv) { bv = v; best = e; }
@@ -1201,14 +1218,14 @@ const SIM = (() => {
   }
   function fire(g, t, e, S) {
     const D = TOWERS[t.type];
-    t.ang = Math.atan2(e.y - t.y, e.x - t.x); t.shots++;
+    t.ang = atan2(e.y - t.y, e.x - t.x); t.shots++;
     if (S.line) { // Lança Trovejante: atravessa a linha inteira
-      const x1 = t.x + Math.cos(t.ang) * S.range, y1 = t.y + Math.sin(t.ang) * S.range;
+      const x1 = t.x + cos(t.ang) * S.range, y1 = t.y + sin(t.ang) * S.range;
       for (const o of g.enemies) if (o.hp > 0 && segDist(o.x, o.y, t.x, t.y, x1, y1) <= S.line + ENEMIES[o.type].r) hurt(g, o, S.dmg, 'phys', D.pierce, t);
       g.events.push({ k: 'lline', x0: t.x, y0: t.y - 44, x1, y1 });
     } else if (t.type === 'sentinel' || t.type === 'lance') {
       const targets = [e];
-      if (S.multi) for (const o of g.enemies) { if (targets.length >= S.multi) break; if (o !== e && o.hp > 0 && Math.hypot(o.x - t.x, o.y - t.y) <= S.range) targets.push(o); }
+      if (S.multi) for (const o of g.enemies) { if (targets.length >= S.multi) break; if (o !== e && o.hp > 0 && hyp(o.x - t.x, o.y - t.y) <= S.range) targets.push(o); }
       for (const o of targets) {
         const O = ENEMIES[o.type]; let dmg = S.dmg;
         if (S.crit && t.shots % 3 === 0) dmg *= S.crit;
@@ -1221,8 +1238,8 @@ const SIM = (() => {
       const flight = S.range > 250 ? 1.2 : 0.8, moving = !e.fighting && e.lane >= 0, [tx, ty] = moving ? posAt(LANES[e.lane], e.d + (e.dir || 1) * e.speed * (1 - e.slow) * flight) : [e.x, e.y]; // mira à frente do alvo
       g.shots.push({ k: 'cannon', x0: t.x, y0: t.y - 34, tx, ty, t: 0, dur: flight, dmg: S.dmg, splash: S.splash, burn: S.burn || 0, src: t, air: !!SOCK_BONUS[t.bonus]?.air });
     } else if (t.type === 'glacial') {
-      const hits = S.aura ? g.enemies.filter(o => o.hp > 0 && Math.hypot(o.x - t.x, o.y - t.y) <= S.range) : [e];
-      if (!S.aura && S.splash) for (const o of g.enemies) if (o !== e && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) <= S.splash) hits.push(o);
+      const hits = S.aura ? g.enemies.filter(o => o.hp > 0 && hyp(o.x - t.x, o.y - t.y) <= S.range) : [e];
+      if (!S.aura && S.splash) for (const o of g.enemies) if (o !== e && o.hp > 0 && hyp(o.x - e.x, o.y - e.y) <= S.splash) hits.push(o);
       const freeze = !!S.freeze && t.shots % 3 === 0;
       for (const h of hits) { chill(h, S); if (freeze) stun(h, S.freeze); hurt(g, h, S.dmg, 'magic', 0, t); }
       g.events.push(S.aura ? { k: 'nova', x: t.x, y: t.y, r: S.range } : { k: 'frost', x0: t.x, y0: t.y - 58, x1: e.x, y1: e.y, r: S.splash, freeze });
@@ -1233,7 +1250,7 @@ const SIM = (() => {
         let nb = null, nd = 90;
         for (const o of g.enemies) {
           if (o.hp <= 0 || hit.has(o)) continue;
-          const d = Math.hypot(o.x - cur.x, o.y - cur.y); if (d < nd) { nd = d; nb = o; }
+          const d = hyp(o.x - cur.x, o.y - cur.y); if (d < nd) { nd = d; nb = o; }
         }
         if (!nb) break;
         hit.add(nb); dmg *= S.decay || 0.8; pts.push([nb.x, nb.y]); hurt(g, nb, dmg, 'magic', 0, t); if (S.stun) stun(nb, S.stun); cur = nb;
@@ -1245,23 +1262,23 @@ const SIM = (() => {
 
   function moveHero(g, x, y) {
     const h = g.hero; if (h.dead) return;
-    const m = g.neutrals.find(m => Math.hypot(m.x - x, m.y - y) < 45); h.focus = m ? m.id : null;
-    if (m) { const d = Math.hypot(h.x - m.x, h.y - m.y) || 1, k = Math.min(1, (heroStats(h).range * .8) / d); x = m.x + (h.x - m.x) * k; y = m.y + (h.y - m.y) * k; } // para a uma distância de ataque
+    const m = g.neutrals.find(m => hyp(m.x - x, m.y - y) < 45); h.focus = m ? m.id : null;
+    if (m) { const d = hyp(h.x - m.x, h.y - m.y) || 1, k = Math.min(1, (heroStats(h).range * .8) / d); x = m.x + (h.x - m.x) * k; y = m.y + (h.y - m.y) * k; } // para a uma distância de ataque
     h.tx = Math.max(20, Math.min(W - 20, x)); h.ty = Math.max(20, Math.min(H - 20, y));
   }
   const CORE = { regen: 1.5, heal: 0.14, healR: 190, range: 240, rate: 1.1, erange: 270 }; // regen fora de combate (vida/s); cura junto do cristal (fração da vida/s)
   function stepCore(g, dt) { // os cristais atacam: o seu atira em quem chega perto; o do bot (arena) atira nos seus soldados e, sem soldado perto, no seu campeão
     if ((g.coreCd = (g.coreCd || 0) - dt) <= 0) {
       let tgt = null, bd = CORE.range;
-      for (const e of g.enemies) { const d = Math.hypot(e.x - BASE.x, e.y - BASE.y); if (e.hp > 0 && d < bd) { bd = d; tgt = e; } }
+      for (const e of g.enemies) { const d = hyp(e.x - BASE.x, e.y - BASE.y); if (e.hp > 0 && d < bd) { bd = d; tgt = e; } }
       if (tgt) { g.coreCd = CORE.rate; g.coreSrc ||= { dealt: 0, kills: 0 }; g.events.push({ k: 'coreshot', x1: tgt.x, y1: tgt.y }); hurt(g, tgt, 6 + 2 * g.wave, 'magic', 0, g.coreSrc); g.coreCd = 1.6; }
       else g.coreCd = 0.2;
     }
     if (!g.arena || g.ecore.hp <= 0) return;
     if ((g.ecoreCd = (g.ecoreCd || 0) - dt) > 0) return;
     const h = g.hero, c = g.ecore; let tgt = null, bd = CORE.erange;
-    for (const a of g.allies) { const d = Math.hypot(a.x - c.x, a.y - c.y); if (a.hp > 0 && d < bd) { bd = d; tgt = a; } }
-    if (!tgt && !h.dead && Math.hypot(h.x - c.x, h.y - c.y) < CORE.erange) tgt = h;
+    for (const a of g.allies) { const d = hyp(a.x - c.x, a.y - c.y); if (a.hp > 0 && d < bd) { bd = d; tgt = a; } }
+    if (!tgt && !h.dead && hyp(h.x - c.x, h.y - c.y) < CORE.erange) tgt = h;
     if (!tgt) { g.ecoreCd = 0.2; return; }
     g.ecoreCd = CORE.rate; const dmg = 26 + 5 * g.wave;
     if (tgt === h) hitHero(g, dmg); else tgt.hp -= dmg * 1.5;
@@ -1273,7 +1290,7 @@ const SIM = (() => {
     for (const e of hostiles(g)) {
       if (e.hp <= 0) continue;
       const E = ENEMIES[e.type] || {}, big = e.hero || E.champ || E.boss, up = e.ecore ? 60 : e.etower ? 35 : 22, rad = e.ecore ? 85 : e.etower ? 50 : (E.r || 12) + (big ? 44 : 34);
-      const d = Math.hypot(e.x - x, e.y - up - y); if (d >= rad) continue;
+      const d = hyp(e.x - x, e.y - up - y); if (d >= rad) continue;
       const v = d - (big ? 30 : 0); if (v < bd) { bd = v; best = e; } // campeão e chefe ganham na disputa com soldado colado
     }
     return best;
@@ -1287,7 +1304,7 @@ const SIM = (() => {
     const u = (id != null && hostiles(g).find(e => e.id === id && e.hp > 0 && !e.dead)) || unitAt(g, x, y); if (!u) { moveHero(g, x, y); return null; }
     h.focus = u.id; h.tx = h.ty = null; g.events.push({ k: 'order', id: u.id }); return u;
   }
-  const segDist = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+  const segDist = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1))); return hyp(px - ax - t * dx, py - ay - t * dy); };
   const CC_REST = 1.5; // segundos de imunidade a atordoar depois que um atordoamento acaba (inimigos das ondas)
   function stun(e, t) {
     if (e.hero && e.view) { // campeão do outro time: retorno decrescente (100%, 50%, 25%, depois 1 s imune)
@@ -1303,7 +1320,7 @@ const SIM = (() => {
   function towerBuff(g, t, f) { // soma dos reforços ativos que alcançam esta torre
     let v = 0;
     for (const b of g.tbuffs || []) {
-      if (b.r) { if (b.follow && g.hero.dead) continue; const o = b.follow ? g.hero : b; if (Math.hypot(t.x - o.x, t.y - o.y) > b.r) continue; }
+      if (b.r) { if (b.follow && g.hero.dead) continue; const o = b.follow ? g.hero : b; if (hyp(t.x - o.x, t.y - o.y) > b.r) continue; }
       v += b[f] || 0;
     }
     return v;
@@ -1316,11 +1333,11 @@ const SIM = (() => {
     if (A.burn) { e.burn = A.burn; e.burnT = 3; e.burnSrc = h; e.burnG = g; }
     if (A.knock && e.lane >= 0 && !ENEMIES[e.type].boss) { e.d = Math.max(0, Math.min(LANES[e.lane].len, e.d - (e.dir || 1) * A.knock)); const [x, y] = posAt(LANES[e.lane], e.d); e.x = x; e.y = y; }
   }
-  function repairAround(g, x, y, r, f) { for (const t of g.towers) if (r == null || Math.hypot(t.x - x, t.y - y) <= r) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * f); }
+  function repairAround(g, x, y, r, f) { for (const t of g.towers) if (r == null || hyp(t.x - x, t.y - y) <= r) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * f); }
   function blast(g, h, A, x, y, kind) {
-    for (const e of foes(g)) if (Math.hypot(e.x - x, e.y - y) <= A.r) abHit(g, h, A, e, A.dmg || 0, kind);
+    for (const e of foes(g)) if (hyp(e.x - x, e.y - y) <= A.r) abHit(g, h, A, e, A.dmg || 0, kind);
     if (A.repair) repairAround(g, x, y, A.r, A.repair);
-    if (A.heal && Math.hypot(h.x - x, h.y - y) <= A.r) { const mx = heroStats(h).hp; h.hp = Math.min(mx, h.hp + mx * A.heal); }
+    if (A.heal && hyp(h.x - x, h.y - y) <= A.r) { const mx = heroStats(h).hp; h.hp = Math.min(mx, h.hp + mx * A.heal); }
   }
   function cast(g, k, x, y) { // Q, W ou R do campeão
     const h = g.hero; if (h.dead || g.state !== 'play') return false;
@@ -1329,13 +1346,13 @@ const SIM = (() => {
     const S = heroStats(h), A = S[k], D = HEROES[h.id], kind = D.kind, ev = { k: 'ab', slot: k, hero: h.id, kind: A.kind, x: h.x, y: h.y, r: A.r || 0 };
     if (AIMED(A)) {
       if (x == null || y == null) return false;
-      h.ang = Math.atan2(y - h.y, x - h.x);
-      const dx = x - h.x, dy = y - h.y, d = Math.hypot(dx, dy);
+      h.ang = atan2(y - h.y, x - h.x);
+      const dx = x - h.x, dy = y - h.y, d = hyp(dx, dy);
       if (A.range && d > A.range) { x = h.x + dx / d * A.range; y = h.y + dy / d * A.range; }
       ev.x = x; ev.y = y; ev.ang = h.ang;
     }
     if (A.kind === 'line') {
-      const ex = h.x + Math.cos(h.ang) * A.len, ey = h.y + Math.sin(h.ang) * A.len;
+      const ex = h.x + cos(h.ang) * A.len, ey = h.y + sin(h.ang) * A.len;
       for (const e of foes(g)) if (segDist(e.x, e.y, h.x, h.y, ex, ey) <= A.w + ENEMIES[e.type].r) abHit(g, h, A, e, A.dmg, kind);
       Object.assign(ev, { x0: h.x, y0: h.y - 10, x1: ex, y1: ey - 10 });
     } else if (A.kind === 'blast') { blast(g, h, A, x, y, kind); if (A.selfHeal) { const mx = heroStats(h).hp; h.hp = Math.min(mx, h.hp + mx * A.selfHeal); } }
@@ -1347,15 +1364,15 @@ const SIM = (() => {
     else if (A.kind === 'zone') {
       const z = { x: A.self ? h.x : x, y: A.self ? h.y : y, r: A.r || 0, T: A.T, max: A.T, dps: A.dps || 0, slow: A.slow || 0, repair: A.repair || 0, heal: A.heal || 0, self: !!A.self,
         trap: A.trap || 0, hit: A.hit || 0, stun: A.stun || 0, caught: [], hero: h.id, slot: k, kind };
-      if (A.wall) { const a = h.ang + Math.PI / 2; z.wall = { x0: x - Math.cos(a) * A.wall / 2, y0: y - Math.sin(a) * A.wall / 2, x1: x + Math.cos(a) * A.wall / 2, y1: y + Math.sin(a) * A.wall / 2, w: A.w }; Object.assign(ev, z.wall); }
+      if (A.wall) { const a = h.ang + Math.PI / 2; z.wall = { x0: x - cos(a) * A.wall / 2, y0: y - sin(a) * A.wall / 2, x1: x + cos(a) * A.wall / 2, y1: y + sin(a) * A.wall / 2, w: A.w }; Object.assign(ev, z.wall); }
       g.zones.push(z);
     } else if (A.kind === 'meteor') g.pending.push({ at: g.t + A.delay, x, y, A, slot: k });
     else if (A.kind === 'exec') {
-      const near = e => Math.hypot(e.x - h.x, e.y - h.y) <= A.range;
+      const near = e => hyp(e.x - h.x, e.y - h.y) <= A.range;
       let best = foes(g).find(e => e.id === h.focus && near(e)) || null; // o alvo escolhido tem a preferência
       if (!best) for (const e of foes(g)) if (near(e) && (!best || e.hp > best.hp)) best = e;
       if (!best) return false;
-      const E = ENEMIES[best.type]; ev.x = best.x; ev.y = best.y; h.ang = Math.atan2(best.y - h.y, best.x - h.x);
+      const E = ENEMIES[best.type]; ev.x = best.x; ev.y = best.y; h.ang = atan2(best.y - h.y, best.x - h.x);
       const dmg = best.hero ? A.dmg * 0.5 * (2 - best.hp / best.maxHp) : A.dmg * (E.boss || E.champ ? A.bossMul : 1); // em campeão: metade com vida cheia, cheio quando ele está quase caindo
       abHit(g, h, A, best, dmg, kind);
     }
@@ -1366,7 +1383,7 @@ const SIM = (() => {
     const h = g.hero;
     for (const z of g.zones) {
       z.T -= dt; if (z.self) { if (h.dead) z.T = 0; else { z.x = h.x; z.y = h.y; } }
-      const inside = e => z.wall ? segDist(e.x, e.y, z.wall.x0, z.wall.y0, z.wall.x1, z.wall.y1) <= z.wall.w + ENEMIES[e.type].r : Math.hypot(e.x - z.x, e.y - z.y) <= z.r + ENEMIES[e.type].r * .5;
+      const inside = e => z.wall ? segDist(e.x, e.y, z.wall.x0, z.wall.y0, z.wall.x1, z.wall.y1) <= z.wall.w + ENEMIES[e.type].r : hyp(e.x - z.x, e.y - z.y) <= z.r + ENEMIES[e.type].r * .5;
       for (const e of foes(g)) {
         if (!inside(e)) continue;
         if (z.dps) hurt(g, e, z.dps * dt, z.kind, 0, h);
@@ -1377,7 +1394,7 @@ const SIM = (() => {
         }
       }
       if (z.repair) repairAround(g, z.x, z.y, z.r, z.repair * dt);
-      if (z.heal && !h.dead && Math.hypot(h.x - z.x, h.y - z.y) <= z.r) { const mx = heroStats(h).hp; h.hp = Math.min(mx, h.hp + mx * z.heal * dt); }
+      if (z.heal && !h.dead && hyp(h.x - z.x, h.y - z.y) <= z.r) { const mx = heroStats(h).hp; h.hp = Math.min(mx, h.hp + mx * z.heal * dt); }
     }
     g.zones = g.zones.filter(z => z.T > 0);
     for (const m of g.pending) if (m.at <= g.t) { m.done = true; blast(g, h, m.A, m.x, m.y, HEROES[h.id].kind); g.events.push({ k: 'impact', x: m.x, y: m.y, r: m.A.r, hero: h.id, slot: m.slot }); }
@@ -1392,10 +1409,10 @@ const SIM = (() => {
     if (h.critAcc >= 1) { h.critAcc -= 1; dmg *= 1.8; crit = true; g.events.push({ k: 'crit', x: e.x, y: e.y }); }
     hurt(g, e, dmg, D.kind, D.pierce || 0, h);
     if (S.onhit && e.hp > 0) hurt(g, e, S.onhit, 'magic', 0, h);
-    if (S.cleave) for (const o of foes(g)) if (o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= 85) hurt(g, o, dmg * S.cleave, D.kind, 0, h);
+    if (S.cleave) for (const o of foes(g)) if (o !== e && hyp(o.x - e.x, o.y - e.y) <= 85) hurt(g, o, dmg * S.cleave, D.kind, 0, h);
     if (P.slow) { e.slow = Math.max(e.slow, P.slow); e.slowT = Math.max(e.slowT, 1); }
     if (P.burn && e.hp > 0) { e.burn = Math.max(e.burnT > 0 ? e.burn || 0 : 0, dmg * P.burn); e.burnT = 3; e.burnSrc = h; e.burnG = g; }
-    if (P.splash && h.atk % P.every === 0) { for (const o of foes(g)) if (o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= P.splash) hurt(g, o, dmg * 0.6, D.kind, 0, h); g.events.push({ k: 'pop', x: e.x, y: e.y, r: P.splash, hero: h.id }); }
+    if (P.splash && h.atk % P.every === 0) { for (const o of foes(g)) if (o !== e && hyp(o.x - e.x, o.y - e.y) <= P.splash) hurt(g, o, dmg * 0.6, D.kind, 0, h); g.events.push({ k: 'pop', x: e.x, y: e.y, r: P.splash, hero: h.id }); }
   }
   function stepHero(g, dt) {
     const h = g.hero, S = heroStats(h), D = HEROES[h.id];
@@ -1412,7 +1429,7 @@ const SIM = (() => {
     }
     if (h.slowT > 0) { h.slowT -= dt; if (h.slowT <= 0) h.slow = 0; }
     if (h.burnT > 0) { h.burnT -= dt; hurt(h.burnG || g, h, h.burn * dt, 'magic', 0, h.burnSrc); if (h.dead) return; }
-    const home = g.home || BASE; h.atCore = Math.hypot(h.x - home.x, h.y - home.y) <= CORE.healR;
+    const home = g.home || BASE; h.atCore = hyp(h.x - home.x, h.y - home.y) <= CORE.healR;
     h.hp = Math.min(S.hp, h.hp + ((g.t - h.lastHit > 3 ? CORE.regen : 0) + S.regen + (h.atCore ? S.hp * CORE.heal : 0)) * dt);
     if (h.stunT > 0) { h.stunT -= dt; h.moving = false; return; }
     if (h.buf) { const b = h.buf; if (g.t > b.until) h.buf = null; else if (!(h[b.k + 'cd'] > 0)) { h.buf = null; cast(g, b.k, b.x, b.y); } } // habilidade guardada
@@ -1420,26 +1437,26 @@ const SIM = (() => {
     if (h.focus != null && !F) h.focus = null;
     if (h.amove && !F) { // atacando andando: o primeiro inimigo ao alcance vira o alvo
       let bd = S.range, best = null;
-      for (const e of g.enemies) { if (e.hp <= 0 || e.dead) continue; const d = Math.hypot(e.x - h.x, e.y - h.y) - (e.hero || ENEMIES[e.type].champ ? 40 : 0); if (d <= bd) { bd = d; best = e; } }
+      for (const e of g.enemies) { if (e.hp <= 0 || e.dead) continue; const d = hyp(e.x - h.x, e.y - h.y) - (e.hero || ENEMIES[e.type].champ ? 40 : 0); if (d <= bd) { bd = d; best = e; } }
       if (best) { h.focus = best.id; h.tx = h.ty = null; }
-      else if (h.tx == null) { if (h.ax != null && Math.hypot(h.ax - h.x, h.ay - h.y) > 8) { h.tx = h.ax; h.ty = h.ay; } else h.amove = false; } // briga acabou: segue até o ponto
+      else if (h.tx == null) { if (h.ax != null && hyp(h.ax - h.x, h.ay - h.y) > 8) { h.tx = h.ax; h.ty = h.ay; } else h.amove = false; } // briga acabou: segue até o ponto
     }
-    if (F) { if (Math.hypot(F.x - h.x, F.y - h.y) - pad > S.range * 0.95) { h.tx = F.x; h.ty = F.y; } else h.tx = h.ty = null; } // persegue o alvo indicado até alcançar
+    if (F) { if (hyp(F.x - h.x, F.y - h.y) - pad > S.range * 0.95) { h.tx = F.x; h.ty = F.y; } else h.tx = h.ty = null; } // persegue o alvo indicado até alcançar
     if (h.tx != null) {
-      const dx = h.tx - h.x, dy = h.ty - h.y, d = Math.hypot(dx, dy), mv = S.speed * (1 - (h.slow || 0)) * dt;
+      const dx = h.tx - h.x, dy = h.ty - h.y, d = hyp(dx, dy), mv = S.speed * (1 - (h.slow || 0)) * dt;
       if (d <= mv) { h.x = h.tx; h.y = h.ty; h.tx = h.ty = null; }
-      else { h.x += dx / d * mv; h.y += dy / d * mv; h.ang = Math.atan2(dy, dx); }
+      else { h.x += dx / d * mv; h.y += dy / d * mv; h.ang = atan2(dy, dx); }
     }
     h.moving = h.tx != null;
     if (g.state !== 'play') return;
     h.cd -= dt;
     if (h.moving || h.cd > 0) return;
-    let best = F && Math.hypot(F.x - h.x, F.y - h.y) - pad <= S.range ? F : null, bd = S.range; // o alvo indicado tem prioridade
-    if (!best) for (const e of g.enemies) { const d = Math.hypot(e.x - h.x, e.y - h.y) - (ENEMIES[e.type].champ ? 40 : 0); if (e.hp > 0 && d <= bd) { bd = d; best = e; } } // prefere campeões
-    if (!best) for (const m of g.neutrals) { const d = Math.hypot(m.x - h.x, m.y - h.y); if (m.hp > 0 && (m.aggro || m.id === h.focus) && d <= bd) { bd = d; best = m; } } // neutro só se foi mandado caçar
-    if (!best && (g.arena || g.duel)) { for (const t of [...g.etowers, ...(g.egates || []).filter(x => x.hp > 0)]) { const d = Math.hypot(t.x - h.x, t.y - h.y) - 20; if (d <= bd) { bd = d; best = t; } } if (!best && Math.hypot(g.ecore.x - h.x, g.ecore.y - h.y) - 40 <= bd) best = g.ecore; }
+    let best = F && hyp(F.x - h.x, F.y - h.y) - pad <= S.range ? F : null, bd = S.range; // o alvo indicado tem prioridade
+    if (!best) for (const e of g.enemies) { const d = hyp(e.x - h.x, e.y - h.y) - (ENEMIES[e.type].champ ? 40 : 0); if (e.hp > 0 && d <= bd) { bd = d; best = e; } } // prefere campeões
+    if (!best) for (const m of g.neutrals) { const d = hyp(m.x - h.x, m.y - h.y); if (m.hp > 0 && (m.aggro || m.id === h.focus) && d <= bd) { bd = d; best = m; } } // neutro só se foi mandado caçar
+    if (!best && (g.arena || g.duel)) { for (const t of [...g.etowers, ...(g.egates || []).filter(x => x.hp > 0)]) { const d = hyp(t.x - h.x, t.y - h.y) - 20; if (d <= bd) { bd = d; best = t; } } if (!best && hyp(g.ecore.x - h.x, g.ecore.y - h.y) - 40 <= bd) best = g.ecore; }
     if (!best) { h.cd = 0; return; }
-    h.ang = Math.atan2(best.y - h.y, best.x - h.x); h.cd = S.rate; g.events.push({ k: 'hatk' }); // golpe: a tela mostra a pose de ataque
+    h.ang = atan2(best.y - h.y, best.x - h.x); h.cd = S.rate; g.events.push({ k: 'hatk' }); // golpe: a tela mostra a pose de ataque
     if (best.etower || best.ecore) { if (D.melee) g.events.push({ k: 'slash', x: best.x, y: best.y, ang: h.ang }); else g.shots.push({ k: 'hero', hero: h.id, x: h.x, y: h.y - 14, ang: h.ang, target: best, speed: D.shot || 560, dmg: S.dmg, kind: D.kind, pierce: 0, src: h, bld: true }); if (D.melee) best.ecore ? hitECore(g, S.dmg) : hitETower(g, best, S.dmg); }
     else if (D.melee) { heroHit(g, h, best, S.dmg); g.events.push({ k: 'slash', x: best.x, y: best.y, ang: h.ang }); }
     else g.shots.push({ k: 'hero', hero: h.id, x: h.x, y: h.y - 14, ang: h.ang, target: best, speed: D.shot || 560, dmg: S.dmg, kind: D.kind, pierce: D.pierce || 0, src: h });
@@ -1453,13 +1470,13 @@ const SIM = (() => {
       if (g.duel && (m.aggro ? !mine(m) : g.side !== 'b')) continue; // no duelo cada bicho anda uma vez por passo: o irritado com quem o atacou, o parado com o azul
       const N = ENEMIES[m.type].neutral, c = g.camps[m.camp];
       if (m.stunT > 0) { m.stunT -= dt; m.fighting = false; continue; }
-      if (m.aggro && (h.dead || Math.hypot(h.x - c.x, h.y - c.y) > LEASH)) { m.aggro = false; m.hp = m.maxHp; if (h.focus === m.id) h.focus = null; }
-      const tx = m.aggro ? h.x : c.x, ty = m.aggro ? h.y : c.y, d = Math.hypot(tx - m.x, ty - m.y);
+      if (m.aggro && (h.dead || hyp(h.x - c.x, h.y - c.y) > LEASH)) { m.aggro = false; m.hp = m.maxHp; if (h.focus === m.id) h.focus = null; }
+      const tx = m.aggro ? h.x : c.x, ty = m.aggro ? h.y : c.y, d = hyp(tx - m.x, ty - m.y);
       m.fighting = m.aggro && d <= N.range;
       if (m.fighting) {
-        m.ang = Math.atan2(ty - m.y, tx - m.x);
+        m.ang = atan2(ty - m.y, tx - m.x);
         if ((m.acd -= dt) <= 0) { m.acd = N.rate; hitHero(g, N.dmg * (1 + 0.08 * g.wave)); g.events.push({ k: 'eshot', x0: m.x, y0: m.y, x1: h.x, y1: h.y, type: 'vorna', splash: 0, id: m.id }); }
-      } else if (d > 3) { const mv = Math.min(d, 120 * dt); m.x += (tx - m.x) / d * mv; m.y += (ty - m.y) / d * mv; m.ang = Math.atan2(ty - m.y, tx - m.x); }
+      } else if (d > 3) { const mv = Math.min(d, 120 * dt); m.x += (tx - m.x) / d * mv; m.y += (ty - m.y) / d * mv; m.ang = atan2(ty - m.y, tx - m.x); }
     }
     for (const m of g.neutrals) if (m.hp <= 0 && !m.done && mine(m)) {
       m.done = true; const N = ENEMIES[m.type].neutral, gold = N.gold ? N.gold + 6 * g.wave : 0;
@@ -1476,7 +1493,7 @@ const SIM = (() => {
       t.cd -= dt; if (t.cd > 0) continue;
       const S = stats(t), e = pick(g, t, S, TOWERS[t.type].air || !!SOCK_BONUS[t.bonus]?.air);
       if (!e) { t.cd = 0; continue; }
-      const near = g.auraRate && !g.hero.dead && Math.hypot(g.hero.x - t.x, g.hero.y - t.y) <= 260 ? g.auraRate : 0;
+      const near = g.auraRate && !g.hero.dead && hyp(g.hero.x - t.x, g.hero.y - t.y) <= 260 ? g.auraRate : 0;
       fire(g, t, e, S); t.cd += S.rate / (1 + towerBuff(g, t, 'rate') + near);
     }
   }
@@ -1486,7 +1503,7 @@ const SIM = (() => {
         s.t += dt;
         if (s.t >= s.dur) {
           s.done = true;
-          for (const e of g.enemies) if (e.hp > 0 && (!ENEMIES[e.type].flying || s.air) && Math.hypot(e.x - s.tx, e.y - s.ty) <= s.splash) {
+          for (const e of g.enemies) if (e.hp > 0 && (!ENEMIES[e.type].flying || s.air) && hyp(e.x - s.tx, e.y - s.ty) <= s.splash) {
             hurt(g, e, s.dmg, 'phys', 0, s.src);
             if (s.burn) { e.burn = s.burn; e.burnT = 3; e.burnSrc = s.src; e.burnG = g; }
           }
@@ -1495,8 +1512,8 @@ const SIM = (() => {
         continue;
       }
       const e = s.target; if (e.hp <= 0) { s.done = true; continue; }
-      const dx = e.x - s.x, dy = e.y - s.y, d = Math.hypot(dx, dy), mv = s.speed * dt;
-      s.ang = Math.atan2(dy, dx);
+      const dx = e.x - s.x, dy = e.y - s.y, d = hyp(dx, dy), mv = s.speed * dt;
+      s.ang = atan2(dy, dx);
       if (d <= mv + 5) { s.done = true; if (s.bld) e.ecore ? hitECore(g, s.dmg) : hitETower(g, e, s.dmg); else if (s.k === 'hero') heroHit(g, g.hero, e, s.dmg); else hurt(g, e, s.dmg, s.kind, s.pierce, s.src); g.events.push({ k: 'hit', x: e.x, y: e.y, kind: s.k }); }
       else { s.x += dx / d * mv; s.y += dy / d * mv; }
     }
@@ -1556,13 +1573,13 @@ const SIM = (() => {
       if (a.stunT > 0) { a.stunT -= dt; a.fighting = false; continue; }
       a.cd -= dt;
       let tgt = null, bd = ALLY.range + 14;
-      for (const e of g.enemies) { if (e.hp <= 0 || e.dead) continue; const d = Math.hypot(e.x - a.x, e.y - a.y) - ENEMIES[e.type].r; if (d < bd) { bd = d; tgt = e; } }
-      if (!tgt) for (const t of g.egates) if (t.hp > 0 && Math.hypot(t.x - a.x, t.y - a.y) < 75) { tgt = t; break; } // portão no caminho: para e derruba
-      if (!tgt) for (const t of g.etowers) if (Math.hypot(t.x - a.x, t.y - a.y) < 70) { tgt = t; break; }
-      if (!tgt && Math.hypot(g.ecore.x - a.x, g.ecore.y - a.y) < 70) tgt = g.ecore;
+      for (const e of g.enemies) { if (e.hp <= 0 || e.dead) continue; const d = hyp(e.x - a.x, e.y - a.y) - ENEMIES[e.type].r; if (d < bd) { bd = d; tgt = e; } }
+      if (!tgt) for (const t of g.egates) if (t.hp > 0 && hyp(t.x - a.x, t.y - a.y) < 75) { tgt = t; break; } // portão no caminho: para e derruba
+      if (!tgt) for (const t of g.etowers) if (hyp(t.x - a.x, t.y - a.y) < 70) { tgt = t; break; }
+      if (!tgt && hyp(g.ecore.x - a.x, g.ecore.y - a.y) < 70) tgt = g.ecore;
       a.fighting = !!tgt;
       if (tgt) {
-        a.ang = Math.atan2(tgt.y - a.y, tgt.x - a.x);
+        a.ang = atan2(tgt.y - a.y, tgt.x - a.x);
         if (a.cd <= 0) { a.cd = ALLY.rate; if (tgt.ecore) hitECore(g, a.dmg); else if (tgt.etower) hitETower(g, tgt, a.dmg); else hurt(g, tgt, a.dmg, 'phys', 0, a); g.events.push({ k: 'aswing', id: a.id }); }
         continue;
       }
@@ -1574,8 +1591,8 @@ const SIM = (() => {
   function duelCore(g, dt) { // o Núcleo atira em quem chega perto: soldados primeiro, depois o campeão
     if ((g.coreCd = (g.coreCd || 0) - dt) > 0) return;
     const c = g.core, fh = g.foe.hero; let tgt = null, bd = CORE.erange;
-    for (const e of g.enemies) if (e.hp > 0 && !e.hero) { const d = Math.hypot(e.x - c.x, e.y - c.y); if (d < bd) { bd = d; tgt = e; } }
-    if (!tgt && !fh.dead && Math.hypot(fh.x - c.x, fh.y - c.y) < CORE.erange) tgt = fh;
+    for (const e of g.enemies) if (e.hp > 0 && !e.hero) { const d = hyp(e.x - c.x, e.y - c.y); if (d < bd) { bd = d; tgt = e; } }
+    if (!tgt && !fh.dead && hyp(fh.x - c.x, fh.y - c.y) < CORE.erange) tgt = fh;
     if (!tgt) { g.coreCd = 0.2; return; }
     g.coreCd = CORE.rate; g.coreSrc ||= { dealt: 0, kills: 0 };
     hurt(g, tgt, 26 + 5 * g.wave, 'magic', 0, g.coreSrc);
@@ -1616,14 +1633,14 @@ const SIM = (() => {
       if (e.ccRest > 0) e.ccRest -= dt;
       if (E.heal && (e.hcd -= dt) <= 0) {
         e.hcd = 1.2;
-        for (const o of g.enemies) if (o.hp > 0 && o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= 90) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * E.heal);
+        for (const o of g.enemies) if (o.hp > 0 && o !== e && hyp(o.x - e.x, o.y - e.y) <= 90) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * E.heal);
         g.events.push({ k: 'heal', x: e.x, y: e.y });
       }
       if (E.invader && invaderAI(g, e, E, dt)) continue;
       if (E.champ && champFight(g, e, E.champ, dt)) continue;
       if (g.arena && !E.flying) { // bloqueado por um soldado seu: luta com ele
-        const a = g.allies.find(a => a.hp > 0 && Math.hypot(a.x - e.x, a.y - e.y) < E.r + 16);
-        if (a) { e.fighting = true; e.ang = Math.atan2(a.y - e.y, a.x - e.x); if ((e.acd -= dt) <= 0) { e.acd = 1; a.hp -= (4 + E.hp * 0.05) * hpScale(e.wave) * (E.boss ? 4 : 1); } continue; }
+        const a = g.allies.find(a => a.hp > 0 && hyp(a.x - e.x, a.y - e.y) < E.r + 16);
+        if (a) { e.fighting = true; e.ang = atan2(a.y - e.y, a.x - e.x); if ((e.acd -= dt) <= 0) { e.acd = 1; a.hp -= (4 + E.hp * 0.05) * hpScale(e.wave) * (E.boss ? 4 : 1); } continue; }
         e.fighting = false;
       }
       e.d += e.speed * (1 - e.slow) * dt;
@@ -1648,7 +1665,7 @@ const SIM = (() => {
 
   return { BAL, W, H, BASE, SPAWN, MOUTH, LANES, LANE_ROUTES, LANE_NAMES, RIVER, CAMPS, SOCKETS, SOCK_BONUS, posAt, distTo, laneDist, ENEMIES, TOWERS, ORDER, TOWER_HP, HEROES, HERO_IDS, MAX_LVL, heroStats, xpTo,
     ITEMS, ITEM_SLOTS, TIERS, BUILDS, roleKey, buyPlan, suggest, owns, TALENTS, TALENT_BY_ID, talentTier, talentPending, buyItem, sellItem, pickTalent,
-    roundGroups, rawGroups, HORDE, CLASSIC_WAVES, SURV, lateHp, ROUND_GOLD, roundLanes, hpScale, newGame, HERO_DEF, heroDef, defPts: pts, defCut: cut, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
+    exactMath: { hyp, atan2, sin, cos }, roundGroups, rawGroups, HORDE, CLASSIC_WAVES, SURV, lateHp, ROUND_GOLD, roundLanes, hpScale, newGame, HERO_DEF, heroDef, defPts: pts, defCut: cut, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
     CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, attackMove, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, newDuel, stepDuel, canBuild, DUEL };
 })();
 if (typeof module !== 'undefined') module.exports = SIM;
@@ -3373,7 +3390,7 @@ function pvpLeave() {
 /* ---------- sala por código: liga dois jogadores por um servidor de recados (MQTT), sem depender da sala do Claude, que só aceita convidados.
    Já foi ligação direta entre os dois (PeerJS): falhava entre redes diferentes, porque os servidores de apoio públicos não respondem. ---------- */
 const sala2 = { st: '', code: '', typed: '', peer: null, conn: null, on: false, prev: null, acc: 0, log: [] };
-const VERSAO = 'v56'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
+const VERSAO = 'v57'; // aparece na janela Online: confirma que os dois lados abriram a mesma versão
 function salaLog(t) { sala2.log.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); if (sala2.log.length > 12) sala2.log.shift(); if ($('#d-pvp').open) pvpRender(); } // registro do que a sala fez, para um print mostrar onde parou
 // Salas por código: primeiro o servidor de salas próprio (Cloudflare Worker, ver servidor/); se ele não estiver configurado ou não responder,
 // o servidor de recados MQTT público, gratuito e sem garantia (só como reserva: lá qualquer um pode ouvir os tópicos).
