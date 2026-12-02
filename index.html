@@ -985,7 +985,8 @@ const SIM = (() => {
     g.allies = g.allies.filter(a => { if (a.hp > 0) return true; g.events.push({ k: 'allydown', x: a.x, y: a.y }); return false; });
   }
   const CLASSIC_WAVES = 40; // o Clássico termina na rodada 40; o Survival não tem fim
-  const SURV = { gold: 0.15 }; // Survival: ouro por abate × curva de vida da rodada ^ gold (calibrado com robôs)
+  const SURV = { gold: 0.15, lateFrom: 60, late: 0.025 }; // Survival: ouro por abate × curva da rodada ^ gold; depois da rodada lateFrom, a vida das ondas ganha +late por rodada (como o freeplay do BTD6)
+  const lateHp = (g, wave) => g.mode === 'survival' ? 1 + SURV.late * Math.max(0, wave - SURV.lateFrom) : 1;
   function newGame(heroId = 'kaela', mode = 'classico') {
     if (!HEROES[heroId]) heroId = 'kaela';
     const g = { mode, paidWave: 0, gold: BAL.gold0, lives: 20, maxLives: 20, wave: 0, maxWave: mode === 'classico' ? CLASSIC_WAVES : Infinity, state: 'play', t: 0, countdown: 20, // começa sozinho: a rodada 1 sai em 20 s (o botão adianta)
@@ -1071,13 +1072,14 @@ const SIM = (() => {
     }
     g.queue.sort((a, b) => a.at - b.at);
     g.countdown = Math.max(...Object.values(cursor)) - g.t + BREAK.max; g.brk = false; // a próxima espera o campo limpar (com teto), e aí vem o intervalo
+    if (g.mode === 'survival' && g.wave === SURV.lateFrom + 1) g.events.push({ k: 'late' });
     g.events.push({ k: 'wave', n: g.wave, bonus, lanes: roundLanes(g.wave), named: groups.filter(([k]) => ENEMIES[k].boss || ENEMIES[k].champ).map(([k]) => ENEMIES[k].name) });
     return bonus;
   }
 
   function spawn(g, type, wave, lane, d = 0, lvl = 0) {
     const E = ENEMIES[type], [x, y, a] = posAt(LANES[lane], d);
-    const hp = E.invader ? HEROES[E.invader].lv(lvl || 1).hp * 1.25 : E.hp * (E.boss ? bossScale(wave) : E.champ ? champScale(wave) : hpScale(wave));
+    const hp = E.invader ? HEROES[E.invader].lv(lvl || 1).hp * 1.25 : E.hp * (E.boss ? bossScale(wave) : E.champ ? champScale(wave) : hpScale(wave)) * lateHp(g, wave);
     const e = { id: g.nextId++, type, lane, hp, maxHp: hp, d, x, y, ang: a, speed: E.speed * BAL.speed, slow: 0, slowT: 0, stunT: 0, wave, hcd: 1, acd: 0.6, fighting: false };
     if (E.invader) { e.lvl = lvl || 1; e.cdmg = HEROES[E.invader].lv(e.lvl).dmg * 1.15; }
     g.enemies.push(e); return e;
@@ -1644,7 +1646,7 @@ const SIM = (() => {
 
   return { BAL, W, H, BASE, SPAWN, MOUTH, LANES, LANE_ROUTES, LANE_NAMES, RIVER, CAMPS, SOCKETS, SOCK_BONUS, posAt, distTo, laneDist, ENEMIES, TOWERS, ORDER, TOWER_HP, HEROES, HERO_IDS, MAX_LVL, heroStats, xpTo,
     ITEMS, ITEM_SLOTS, TIERS, BUILDS, roleKey, buyPlan, suggest, owns, TALENTS, TALENT_BY_ID, talentTier, talentPending, buyItem, sellItem, pickTalent,
-    roundGroups, rawGroups, HORDE, CLASSIC_WAVES, SURV, ROUND_GOLD, roundLanes, hpScale, newGame, HERO_DEF, heroDef, defPts: pts, defCut: cut, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
+    roundGroups, rawGroups, HORDE, CLASSIC_WAVES, SURV, lateHp, ROUND_GOLD, roundLanes, hpScale, newGame, HERO_DEF, heroDef, defPts: pts, defCut: cut, towerAt, canPlace, place, levelStats, stats, upgradeCost, upgrade, sellValue, sell,
     CORE, startArena, ARENA, ARENA_NAMES: { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' }, earlyBonus, callWave, hurt, moveHero, orderAt, attackMove, unitAt, cast, castQ, castW, castR, step, SLOTS, AIMED, towerBuff, PACKS, sendPack, receiveUnits, newDuel, stepDuel, canBuild, DUEL };
 })();
 if (typeof module !== 'undefined') module.exports = SIM;
@@ -2808,6 +2810,7 @@ function drain() {
         fx.push({ k: 'banner', txt: ev.mine ? 'Seu portão caiu!' : 'Portão inimigo derrubado!', sub: ev.mine ? 'Seu Núcleo agora pode ser atacado, e os soldados inimigos daquela rota ficaram mais fortes.' : `+${ev.gold} de ouro. O Núcleo inimigo pode ser atacado, e seus soldados daquela rota ficaram mais fortes.`, warn: !!ev.mine, life: 3.2, max: 3.2 }); break;
       case 'coreimmune': fx.push({ k: 'text', txt: 'Protegido pelos portões', col: '#a8dcff', x: ev.x, y: ev.y - 120, life: 1.4, max: 1.4, font: '700 14px Cinzel, serif' }); break;
       case 'roundgold': { const C = SIM.BASE; fx.push({ k: 'text', txt: `+${ev.gold + ev.juros} de ouro · fim da rodada${ev.juros ? ` (${ev.juros} de juros)` : ''}`, col: '#ffd76a', x: C.x + 40, y: C.y - 120, life: 2.4, max: 2.4, font: '700 16px Cinzel, serif' }); break; }
+      case 'late': fx.push({ k: 'banner', txt: 'A horda se fortalece', sub: 'Daqui em diante, cada rodada vem com mais vida do que a anterior.', life: 3.2, max: 3.2 }); break;
       case 'corelife': fx.push({ k: 'banner', txt: 'Núcleo fortalecido', sub: `Chefe derrubado: o Núcleo agora tem ${ev.n} de vida máxima.`, life: 2.6, max: 2.6 }); break;
       case 'break': fx.push({ k: 'banner', txt: 'Intervalo', sub: `Próxima rodada em ${ev.t} s. Hora de comprar, construir e curar.`, life: 2.2, max: 2.2 }); break;
       case 'won': case 'lost': endGame(); break;
