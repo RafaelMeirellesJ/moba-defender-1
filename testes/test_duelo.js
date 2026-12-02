@@ -108,4 +108,14 @@ console.log('defesa em pontos ok');
   s.stunT = 0.3; s.hp = s.maxHp = 1e6; const h = M.b.hero; h.x = s.x - 120; h.y = s.y; h.qcd = 0; // Brann (azul) salta no soldado: Investida atordoa 1,2 s
   assert(SIM.cast(M.b, 'q', s.x, s.y) && s.stunT > 0.9, 'soldado do duelo já atordoado tem o atordoamento renovado (regra antiga): ' + s.stunT.toFixed(2));
 }
+{ // matemática exata: dentro das regras só + − × ÷ e Math.sqrt (iguais em qualquer navegador); Math.hypot/sin/cos/atan2/** e sorteio ficam de fora
+  const regras = html.match(/<script id="sim">([\s\S]*?)<\/script>/)[1].split('\n'), proibido = /Math\.(hypot|sin|cos|tan|asin|acos|atan2?|exp|expm1|log\w*|pow|cbrt|sinh|cosh|tanh|random)\b|\*\*|Date\b|performance\./;
+  const ruins = regras.map((l, i) => [i + 1, l]).filter(([, l]) => proibido.test(l.replace(/\/\/.*$/, '')) && !/só nos modos sozinhos/.test(l)); // a marca libera contas que nunca rodam no duelo
+  assert(!ruins.length, 'conta que pode variar entre navegadores dentro das regras:\n' + ruins.map(([i, l]) => `  linha ${i} do bloco de regras: ${l.trim().slice(0, 90)}`).join('\n'));
+  const E = SIM.exactMath; let pior = 0;
+  for (let i = 0; i < 2000; i++) { const t = (i / 2000 - 0.5) * 30, x = Math.cos(i) * 900, y = Math.sin(i * 1.7) * 900;
+    pior = Math.max(pior, Math.abs(E.sin(t) - Math.sin(t)), Math.abs(E.cos(t) - Math.cos(t)), Math.abs(E.atan2(y, x) - Math.atan2(y, x)), Math.abs(E.hyp(x, y) - Math.hypot(x, y)) / 1000); }
+  assert(pior < 1e-9, 'as contas exatas batem com as do navegador: diferença ' + pior);
+}
+console.log('matemática exata ok');
 console.log('duelo ok');
