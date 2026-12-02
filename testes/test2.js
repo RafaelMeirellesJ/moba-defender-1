@@ -86,9 +86,20 @@ const { TOWERS, SOCKETS, LANES } = SIM;
   assert(rev === 1 && gr.hero.dead, 'fênix: renasce uma vez e depois cai');
   { const gt = SIM.newGame('brann'), h = gt.hero;
   assert(!SIM.talentPending(h)); h.lvl = 6; assert(SIM.talentPending(h) && SIM.TALENTS[0].length === 3);
-  assert(!SIM.pickTalent(gt, 'foco'), 'talento de outra faixa'); assert(SIM.pickTalent(gt, 'vigor') && SIM.pickTalent(gt, 'foco') && !SIM.talentPending(h));
-  assert(Math.abs(SIM.heroStats(h).q.cd - 10 * 0.8) < 1e-9, 'foco reduz recarga');
-  h.lvl = 15; SIM.pickTalent(gt, 'comandante'); SIM.pickTalent(gt, 'sangue'); const lives = gt.maxLives; SIM.pickTalent(gt, 'baluarte'); assert(gt.maxLives === lives + 3, 'baluarte'); }
+  assert(!SIM.pickTalent(gt, 'estrat'), 'talento de outra faixa'); assert(SIM.pickTalent(gt, 'bronze') && SIM.pickTalent(gt, 'estrat') && !SIM.talentPending(h));
+  assert(Math.abs(SIM.heroStats(h).q.cd - 10 * 0.9) < 1e-9, 'estrategista reduz recarga');
+  h.hp = 1e9; const dr0 = SIM.heroStats(h).dr; h.lvl = 15; SIM.pickTalent(gt, 'egide'); h.hp = 1e9; /* vida cheia: sem a passiva do Brann */
+  const def0 = SIM.defPts(SIM.HEROES.brann.dr); assert(SIM.godCount(h)[1] === 3 && Math.abs(SIM.heroStats(h).dr - (1 - SIM.defCut(def0 + SIM.defPts(0.15) + SIM.defPts(0.1)))) < 1e-9 && SIM.heroStats(h).dr > dr0, 'Égide + Favor de Atena (3 talentos do mesmo deus), somados em pontos de defesa');
+  SIM.pickTalent(gt, 'ira'); const lives = gt.maxLives; SIM.pickTalent(gt, 'baluarte'); assert(gt.maxLives === lives + 3, 'baluarte'); }
+// efeitos novos: fúria no mesmo alvo, execução, abate que acelera e recarrega, lendário repetido
+{ const ga = SIM.newGame('torvald'), h = ga.hero; ga.state = 'play'; h.lvl = 3; SIM.pickTalent(ga, 'furia');
+  const alvo = () => ({ id: 77, type: 'soldier', lane: 1, hp: 1e6, maxHp: 1e6, d: 300, x: h.x + 40, y: h.y, ang: 0, speed: 0, slow: 0, slowT: 0, stunT: 0, wave: 1 });
+  const e = alvo(); ga.enemies.push(e); const golpe = () => { const a = e.hp; SIM.heroHit(ga, h, e, 100); return a - e.hp; };
+  const d1 = golpe(); for (let i = 0; i < 6; i++) golpe(); assert(Math.abs(golpe() / d1 - 1.25) < 1e-6, 'Sangue Quente: +5% por ataque seguido, até 5');
+  ga.gold = 99999; assert(SIM.buyItem(ga, 'harpe') && !SIM.buyPlan(ga, 'harpe').ok && SIM.buyPlan(ga, 'harpe').dup, 'um lendário de cada');
+  SIM.step(ga, 1 / 60); const e2 = alvo(); e2.id = 78; e2.hp = 2e5; ga.enemies.push(e2); const a = e2.hp; SIM.heroHit(ga, h, e2, 100); assert((a - e2.hp) / d1 > 1.35, 'Foice de Perseu: +40% em quem está abaixo de 30%');
+  assert(SIM.buyItem(ga, 'talares')); h.qcd = 5; SIM.step(ga, 1 / 60); const e3 = alvo(); e3.id = 79; e3.hp = 1; ga.enemies.push(e3); SIM.heroHit(ga, h, e3, 100);
+  assert(h.buffs.some(b => b.src === 'haste'), 'Talares: abate acelera'); }
 }
 
 // 10 campeões, 2 de cada função, 3 habilidades cada; toda habilidade funciona
