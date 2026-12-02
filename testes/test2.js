@@ -223,6 +223,7 @@ const tweak = process.argv[3]; if (tweak) eval(tweak); // ajuste de calibragem p
 
 // robô: plataforma livre que mais cobre as rotas
 const samples = []; for (const L of LANES) for (let d = 0; d <= L.len; d += 10) samples.push(SIM.posAt(L, d));
+if (process.env.RAPIDO) { console.log('regras ok (sem os robôs)'); process.exit(0); } // RAPIDO=1: só as regras, sem as partidas dos robôs (é o que roda no GitHub a cada PR)
 function bestSock(g, range) {
   let best = null, bv = -1;
   for (const S of SOCKETS) {

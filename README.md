@@ -58,6 +58,16 @@ node testes/test_online.js
 
 Tem que terminar com `online ok`.
 
+### Testes automáticos no GitHub
+
+A cada pull request (e a cada envio para a `main`), o GitHub roda sozinho, em cerca de 1 minuto:
+
+- `test_duelo.js` (regras dos dois times, sincronia e a proibição de contas que variam entre navegadores);
+- `test2.js` sem as partidas dos robôs (`RAPIDO=1 node testes/test2.js index.html`);
+- o servidor de salas com dois jogadores de mentira (`servidor/teste.mjs`).
+
+O resultado aparece no próprio PR: verde, pode aceitar; vermelho, clique em "Details" para ver o que quebrou. As partidas dos robôs e o duelo em dois navegadores continuam manuais.
+
 ## Como enviar
 
 1. `git pull` sempre antes de começar, porque mais de uma pessoa mexe aqui.
