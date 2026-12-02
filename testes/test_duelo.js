@@ -100,4 +100,12 @@ const novo = (a = 'brann', b = 'varek') => SIM.newDuel(a, b);
   assert(d18 < d1 * 0.8, `a resistência cresce com o nível: ${d1.toFixed(1)} → ${d18.toFixed(1)} de 100`);
 }
 console.log('defesa em pontos ok');
+{ // regras só dos modos sozinhos não valem no duelo: venda a 100% na mesma rodada e resistência a controle das ondas
+  const M = novo(), { r } = M; r.gold = 5000; run(M, 9);
+  const S = SIM.SOCKETS.find(S => SIM.canPlace(r, S.id, 'sentinel')), t = SIM.place(r, S.id, 'sentinel');
+  assert(SIM.sellValue(t, r) === Math.floor(t.spent * 0.7), 'no duelo a venda é sempre 70%, mesmo na rodada em que a torre foi construída');
+  run(M, 3); const s = M.r.allies.find(a => a.hp > 0); assert(s, 'há soldado vermelho no duelo');
+  s.stunT = 0.3; s.hp = s.maxHp = 1e6; const h = M.b.hero; h.x = s.x - 120; h.y = s.y; h.qcd = 0; // Brann (azul) salta no soldado: Investida atordoa 1,2 s
+  assert(SIM.cast(M.b, 'q', s.x, s.y) && s.stunT > 0.9, 'soldado do duelo já atordoado tem o atordoamento renovado (regra antiga): ' + s.stunT.toFixed(2));
+}
 console.log('duelo ok');

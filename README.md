@@ -13,7 +13,7 @@ Jogo de defesa de torres com campeões, para navegador. Três rotas, 10 campeõe
   - torres com nível 6.
 - **Arena contra o bot** e **duelo online**, descritos mais abaixo.
 
-Nos modos sozinhos, cada rodada termina com ouro garantido (25 + 3 × a rodada), e uma torre construída na rodada atual devolve 100% ao ser vendida (depois, 70%). A vida das ondas segue uma curva suave (`HORDE` no código), em vez de variar aos saltos.
+Nos modos sozinhos, cada rodada termina com ouro garantido (25 + 3 × a rodada), e uma torre construída na rodada atual devolve 100% ao ser vendida (depois, 70%; no duelo, sempre 70%). Nas ondas, um inimigo atordoado não renova o atordoamento e fica 1,5 s imune depois dele, para torres de controle não prenderem a horda para sempre. A vida das ondas segue uma curva suave (`HORDE` no código), em vez de variar aos saltos.
 
 **Jogar:** https://rafaelmeirellesj.github.io/moba-defender-1/ (versão original: https://jpschwab.github.io/moba-defender/)
 
@@ -38,7 +38,7 @@ Depois abra http://localhost:8000 no navegador.
 
 ## Antes de enviar uma mudança
 
-Rode o teste das regras (precisa do Node; leva uns 3 minutos, porque robôs jogam partidas inteiras):
+Rode o teste das regras (precisa do Node; leva uns 15 minutos, porque robôs jogam partidas inteiras nos dois modos com os 10 campeões):
 
 ```
 node testes/test2.js index.html
